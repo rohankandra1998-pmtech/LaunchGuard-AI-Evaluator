@@ -24,6 +24,9 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+const landingContainer =
+  "mx-auto w-full max-w-[1240px] px-5 sm:px-7 min-[1900px]:max-w-[1520px]";
+
 const capabilities: { label: string; icon: LucideIcon }[] = [
   { label: "Golden datasets", icon: Database },
   { label: "Structured review", icon: ShieldCheck },
@@ -289,14 +292,14 @@ export function LandingPage() {
   return (
     <div className="min-h-screen overflow-x-hidden bg-white text-guard-text">
       <header className="h-14 border-b border-guard-line bg-white">
-        <div className="mx-auto flex h-full max-w-[1240px] items-center px-5 sm:px-7">
+        <div className={`${landingContainer} flex h-full items-center`}>
           <Brand />
         </div>
       </header>
 
       <main>
         <section className="landing-hero-bg border-b border-guard-line/60">
-          <div className="mx-auto grid max-w-[1240px] gap-10 px-5 pb-7 pt-10 sm:px-7 lg:grid-cols-[0.9fr_1.1fr] lg:items-start lg:gap-8 lg:pb-8 lg:pt-6">
+          <div className={`${landingContainer} grid gap-10 pb-7 pt-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-start lg:gap-8 lg:pb-8 lg:pt-6`}>
             <div className="pt-3 lg:pt-4">
               <p className="inline-flex rounded-full bg-guard-primarySoft px-5 py-2 text-xs font-semibold text-guard-primary">
                 Open, collaborative human evaluation
@@ -333,7 +336,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        <div className="mx-auto max-w-[1240px] px-5 sm:px-7">
+        <div className={landingContainer}>
           <nav aria-label="LaunchGuard capabilities" className="-mt-5 relative z-10 grid overflow-hidden rounded-xl border border-guard-line bg-white shadow-card sm:grid-cols-2 lg:grid-cols-5">
             {capabilities.map(({ label, icon: Icon }) => (
               <div key={label} className="flex min-h-14 items-center justify-center gap-3 border-guard-line px-4 py-3 max-sm:border-b sm:[&:nth-child(odd)]:border-r lg:border-r lg:last:border-r-0">
