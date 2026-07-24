@@ -25,7 +25,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 const landingContainer =
-  "mx-auto w-full max-w-[1240px] px-5 sm:px-7 min-[1900px]:max-w-[1520px]";
+  "mx-auto w-full max-w-[1240px] px-5 sm:px-7 min-[1450px]:max-w-[1450px]";
 
 const capabilities: { label: string; icon: LucideIcon }[] = [
   { label: "Golden datasets", icon: Database },
