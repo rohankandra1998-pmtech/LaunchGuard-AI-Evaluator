@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleCheck, GitBranch, ListChecks } from "lucide-react";
+import { CircleCheck, Code2, GitBranch } from "lucide-react";
 import { ProjectActionsMenu } from "@/components/project-actions-menu";
 
 export type WorkspaceProjectViewModel = {
@@ -36,7 +36,7 @@ export function WorkspaceProjectCard({
     {
       label: countLabel(project.testCaseCount, "test case", "test cases"),
       value: project.testCaseCount,
-      icon: ListChecks
+      icon: Code2
     },
     {
       label: `${project.reviewedCount} reviewed`,

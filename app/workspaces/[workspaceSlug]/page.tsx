@@ -3,9 +3,9 @@ import {
   BriefcaseBusiness,
   ChevronRight,
   ClipboardCheck,
+  Code2,
   GitBranch,
-  Home,
-  ListChecks
+  Home
 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { WorkspaceProjectsDirectory } from "@/components/workspace-projects-directory";
@@ -88,7 +88,7 @@ export default async function WorkspacePage({ params }: { params: Promise<{ work
       label: "Test Cases",
       value: totalTestCases,
       detail: "Across all projects",
-      icon: ListChecks
+      icon: Code2
     },
     {
       label: "Prompt Versions",
