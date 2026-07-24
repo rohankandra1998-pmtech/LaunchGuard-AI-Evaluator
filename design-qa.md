@@ -1,5 +1,40 @@
 # Design QA
 
+## Workspace Project Dashboard Redesign - July 24, 2026
+
+- Source visual truth: `C:\Users\Rohan\Downloads\ChatGPT Image Jul 24, 2026, 01_52_02 PM.png` (1676 × 941 px).
+- Browser-rendered implementation: `C:\Users\Rohan\.codex\visualizations\2026\07\24\019f95ef-06de-7d73-b410-cce90fa581fb\workspace-project-dashboard-desktop.png` (1676 × 941 px from a 1676 × 941 CSS viewport; browser device pixel ratio 1.5 and runtime-normalized output).
+- Side-by-side comparison: `C:\Users\Rohan\.codex\visualizations\2026\07\24\019f95ef-06de-7d73-b410-cce90fa581fb\workspace-project-dashboard-comparison.png`.
+- State: authenticated workspace with two active projects, nine test cases, eight reviewed test cases, six prompt versions, and no trashed projects.
+
+### Findings
+
+- No actionable P0, P1, or P2 differences remain.
+- Fonts and typography use the existing LaunchGuard stack, weights, tracking, and responsive scale. The page preserves the reference hierarchy while remaining consistent with the redesigned `/workspaces` dashboard.
+- Breadcrumb, spacious hero, bordered four-metric summary, compact controls, and two-column cards follow the source composition. Existing AppShell navigation is intentionally preserved.
+- Surfaces, borders, shadows, text, focus states, pills, and actions use established `guard-*` tokens. The permitted LaunchGuard purple values are used for the completion ring.
+- The existing local `workspaces-hero.webp` asset is reused through `WorkspaceHeroIllustration`; no placeholder, external image, or code-drawn illustration was introduced.
+- Workspace, project, count, date, and completion data come from Supabase. Fake authors, statuses, and screenshot-only project content are omitted.
+- Breadcrumb and metric semantics, labels, visible focus states, menu labeling, and separate card/action interactions were verified. No nested interactive elements were found.
+- At 390 × 844 CSS pixels, the illustration hides, the summary and cards become one column, controls wrap, and document width does not overflow. Desktop cards render in two columns.
+
+### Full-view and focused comparison evidence
+
+- The combined image confirms the white and pale-purple surfaces, purple accents, hero-to-summary hierarchy, metric strip, controls row, and card density.
+- The summary, controls, and first project card remain readable in the full view, so separate crops were unnecessary.
+- Review Completion rendered `89%` for 8 reviewed out of 9 test cases.
+- Trash, Create AI Project, and project links resolved to the existing routes.
+- Search produced the separate no-results state; Clear search restored the directory.
+- Name Z–A sorting placed `ON Running Shoes` before `Nike Customer Support Bot`.
+- Opening Nike project actions exposed Move to Trash without changing the route.
+- The final clean preview tab reported no browser console warnings or errors.
+
+### Comparison history
+
+- Pass 1 found no P0/P1/P2 visual or interaction issues; no visual fixes were required after comparison.
+
+final result: passed
+
 ## Starter Set Review Selection Redesign - July 21, 2026
 
 - Source visual truth: `C:\Users\Rohan\Downloads\ChatGPT Image Jul 21, 2026, 10_41_32 PM.png` (1672 x 941 px).

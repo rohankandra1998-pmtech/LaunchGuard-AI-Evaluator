@@ -1,12 +1,27 @@
 import Link from "next/link";
-import { ArrowRight, PlusCircle, Trash2 } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  ChevronRight,
+  ClipboardCheck,
+  GitBranch,
+  Home,
+  ListChecks
+} from "lucide-react";
 import { notFound } from "next/navigation";
-import { ProjectActionsMenu } from "@/components/project-actions-menu";
-import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
+import { WorkspaceHeroIllustration } from "@/components/workspace-hero-illustration";
+import { WorkspaceProjectsDirectory } from "@/components/workspace-projects-directory";
+import type { WorkspaceProjectViewModel } from "@/components/workspace-project-card";
 import { getWorkspace } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+const dateFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC"
+});
 
 export default async function WorkspacePage({ params }: { params: Promise<{ workspaceSlug: string }> }) {
   const { workspaceSlug } = await params;
@@ -30,58 +45,144 @@ export default async function WorkspacePage({ params }: { params: Promise<{ work
   if (error) throw error;
   if (trashCountError) throw trashCountError;
 
-  return (
-    <div>
-      <PageHeader
-        eyebrow="Open Workspace"
-        title={workspace.name}
-        actions={
-          <>
-            <ButtonLink variant="secondary" href={`/workspaces/${workspace.slug}/trash`}>
-              <Trash2 className="mr-2 h-4 w-4" />Trash{trashCount ? ` (${trashCount})` : ""}
-            </ButtonLink>
-            <ButtonLink href={`/workspaces/${workspace.slug}/projects/new`}>
-              <PlusCircle className="mr-2 h-4 w-4" />Create AI Project
-            </ButtonLink>
-          </>
-        }
-      >
-        {workspace.description || "A public workspace for collaborative AI prompt evaluation."}
-      </PageHeader>
+  let totalTestCases = 0;
+  let totalPromptVersions = 0;
+  let totalReviewed = 0;
 
-      {projects?.length ? (
-        <div className="grid gap-5 lg:grid-cols-2">
-          {projects.map((project) => {
-            const testCases = project.test_cases || [];
-            const reviewed = testCases.filter((testCase: { status: string }) => testCase.status === "reviewed").length;
-            return (
-              <Card key={project.id} className="group relative h-full transition hover:-translate-y-0.5 hover:border-guard-primaryLine hover:shadow-floating">
-                <div className="absolute right-4 top-4">
-                  <ProjectActionsMenu workspaceSlug={workspace.slug} projectId={project.id} projectName={project.name} />
-                </div>
-                <Link href={`/workspaces/${workspace.slug}/projects/${project.id}`} className="focus-ring block rounded-md pr-12">
-                  <div className="flex items-start justify-between gap-4">
-                    <div><Badge tone="primary">{project.product_type || "AI product"}</Badge><h2 className="mt-3 text-lg font-semibold text-guard-ink">{project.name}</h2></div>
-                    <ArrowRight className="h-4 w-4 text-guard-muted transition group-hover:translate-x-1 group-hover:text-guard-primary" />
-                  </div>
-                  <p className="mt-2 text-sm leading-6 text-guard-muted">{project.goal || project.description || "Structured AI evaluation project."}</p>
-                  <div className="mt-5 flex flex-wrap gap-4 border-t border-guard-line pt-4 text-xs text-guard-muted">
-                    <span>{project.prompt_versions?.length || 0} prompt versions</span>
-                    <span>{testCases.length} test cases</span>
-                    <span>{reviewed} reviewed</span>
-                  </div>
-                </Link>
-              </Card>
-            );
-          })}
+  const projectModels: WorkspaceProjectViewModel[] = (projects ?? []).map((project) => {
+    const testCases = project.test_cases ?? [];
+    const promptVersions = project.prompt_versions ?? [];
+    const reviewedCount = testCases.reduce(
+      (count: number, testCase: { status: string }) => count + (testCase.status === "reviewed" ? 1 : 0),
+      0
+    );
+
+    totalTestCases += testCases.length;
+    totalPromptVersions += promptVersions.length;
+    totalReviewed += reviewedCount;
+
+    return {
+      id: project.id,
+      name: project.name,
+      productType: project.product_type || "AI product",
+      goal: project.goal || "",
+      description: project.description || "",
+      displayDescription: project.goal || project.description || "Structured AI evaluation project.",
+      updatedAt: project.updated_at,
+      updatedLabel: dateFormatter.format(new Date(project.updated_at)),
+      promptVersionCount: promptVersions.length,
+      testCaseCount: testCases.length,
+      reviewedCount
+    };
+  });
+
+  const reviewCompletion = totalTestCases === 0 ? 0 : Math.round((totalReviewed / totalTestCases) * 100);
+  const summary = [
+    {
+      label: "AI Projects",
+      value: projectModels.length,
+      detail: "Active projects",
+      icon: BriefcaseBusiness
+    },
+    {
+      label: "Test Cases",
+      value: totalTestCases,
+      detail: "Across all projects",
+      icon: ListChecks
+    },
+    {
+      label: "Prompt Versions",
+      value: totalPromptVersions,
+      detail: "Across all projects",
+      icon: GitBranch
+    }
+  ];
+
+  return (
+    <div className="mx-auto max-w-[1680px]">
+      <section>
+        <nav aria-label="Breadcrumb" className="mb-5">
+          <ol className="flex min-w-0 items-center gap-2 text-xs font-medium text-guard-muted">
+            <li>
+              <Link href="/" aria-label="Home" className="focus-ring rounded p-1 hover:text-guard-primary">
+                <Home aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </li>
+            <li aria-hidden="true"><ChevronRight className="h-3.5 w-3.5" /></li>
+            <li>
+              <Link href="/workspaces" className="focus-ring rounded px-1 py-0.5 hover:text-guard-primary">
+                Workspaces
+              </Link>
+            </li>
+            <li aria-hidden="true"><ChevronRight className="h-3.5 w-3.5" /></li>
+            <li aria-current="page" className="min-w-0 truncate text-guard-text">{workspace.name}</li>
+          </ol>
+        </nav>
+
+        <div className="flex min-h-44 items-center justify-between gap-8">
+          <div className="max-w-3xl">
+            <h1 className="break-words text-4xl font-semibold tracking-[-0.035em] text-guard-ink sm:text-5xl">
+              {workspace.name}
+            </h1>
+            <p className="mt-4 text-sm leading-6 text-guard-text sm:text-base">
+              {workspace.description || "A public workspace for collaborative AI prompt evaluation."}
+            </p>
+          </div>
+          <WorkspaceHeroIllustration />
         </div>
-      ) : (
-        <EmptyState title={trashCount ? "No active projects" : "No evaluation projects yet"}>
-          {trashCount
-            ? "This workspace has projects in Trash. Restore one or create a new active project."
-            : "Anyone can create the first AI project in this workspace and Prompt Version 1 will be added automatically."}
-        </EmptyState>
-      )}
+      </section>
+
+      <section aria-label="Workspace project summary" className="mt-7 overflow-hidden rounded-xl border border-guard-line bg-guard-surface shadow-card">
+        <dl className="grid sm:grid-cols-2 lg:grid-cols-4">
+          {summary.map(({ label, value, detail, icon: Icon }, index) => (
+            <div
+              key={label}
+              className={`flex items-center gap-4 p-5 sm:p-6 ${
+                index > 0 ? "border-t border-guard-line sm:border-t-0 sm:[&:nth-child(2n)]:border-l lg:border-l" : ""
+              } ${index > 1 ? "sm:border-t lg:border-t-0" : ""}`}
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-guard-primarySoft text-guard-primary">
+                <Icon aria-hidden="true" className="h-6 w-6" />
+              </span>
+              <div>
+                <dt className="text-xs font-semibold text-guard-muted">{label}</dt>
+                <dd className="mt-1 text-2xl font-semibold tracking-tight text-guard-ink">{value}</dd>
+                <p className="mt-0.5 text-xs text-guard-muted">{detail}</p>
+              </div>
+            </div>
+          ))}
+
+          <div className="flex items-center gap-4 border-t border-guard-line p-5 sm:border-l sm:p-6 lg:border-t-0">
+            <span
+              aria-hidden="true"
+              className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full"
+              style={{
+                background: `conic-gradient(#6d3df5 ${reviewCompletion * 3.6}deg, #eeeafe 0deg)`
+              }}
+            >
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-guard-surface text-xs font-semibold text-guard-primary">
+                {reviewCompletion}%
+              </span>
+            </span>
+            <div>
+              <dt className="flex items-center gap-1.5 text-xs font-semibold text-guard-muted">
+                <ClipboardCheck aria-hidden="true" className="h-3.5 w-3.5 text-guard-primary" />
+                Review Completion
+              </dt>
+              <dd className="mt-1 text-2xl font-semibold tracking-tight text-guard-ink">{reviewCompletion}%</dd>
+              <p className="mt-0.5 text-xs text-guard-muted">{totalReviewed} reviewed test cases</p>
+            </div>
+          </div>
+        </dl>
+      </section>
+
+      <div className="mt-4">
+        <WorkspaceProjectsDirectory
+          workspaceSlug={workspace.slug}
+          projects={projectModels}
+          trashCount={trashCount ?? 0}
+        />
+      </div>
     </div>
   );
 }
