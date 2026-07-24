@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CircleCheck, Code2, GitBranch } from "lucide-react";
-import { ProjectActionsMenu } from "@/components/project-actions-menu";
+import { MoveProjectToTrashDialog } from "@/components/move-project-to-trash-dialog";
 
 export type WorkspaceProjectViewModel = {
   id: string;
@@ -48,10 +48,11 @@ export function WorkspaceProjectCard({
   return (
     <article className="group relative flex min-h-64 flex-col rounded-xl border border-guard-line bg-guard-surface p-4 shadow-card transition duration-200 motion-reduce:transition-none hover:-translate-y-0.5 hover:border-guard-primaryLine hover:shadow-floating motion-reduce:hover:translate-y-0 sm:p-5">
       <div className="absolute right-4 top-4 z-30 sm:right-5 sm:top-5">
-        <ProjectActionsMenu
+        <MoveProjectToTrashDialog
           workspaceSlug={workspaceSlug}
           projectId={project.id}
           projectName={project.name}
+          triggerVariant="icon"
         />
       </div>
 
@@ -76,9 +77,9 @@ export function WorkspaceProjectCard({
             </p>
           </div>
 
-          <dl className="shrink-0 border-guard-line sm:w-36 sm:border-l sm:pl-4">
+          <dl className="min-w-0 shrink-0 border-guard-line sm:w-40 sm:border-l sm:pl-4">
             <dt className="text-xs text-guard-muted">Last activity</dt>
-            <dd className="mt-1 whitespace-nowrap text-sm font-semibold text-guard-ink">{project.updatedLabel}</dd>
+            <dd className="mt-1 text-sm font-semibold leading-5 tabular-nums text-guard-ink">{project.updatedLabel}</dd>
           </dl>
         </div>
 

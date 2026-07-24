@@ -11,11 +11,13 @@ export function MoveProjectToTrashDialog({
   workspaceSlug,
   projectId,
   projectName,
+  triggerVariant = "menu-item",
   triggerClassName
 }: {
   workspaceSlug: string;
   projectId: string;
   projectName: string;
+  triggerVariant?: "menu-item" | "icon";
   triggerClassName?: string;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -27,13 +29,18 @@ export function MoveProjectToTrashDialog({
       <button
         type="button"
         onClick={() => dialogRef.current?.showModal()}
+        title={triggerVariant === "icon" ? "Move to Trash" : undefined}
+        aria-label={triggerVariant === "icon" ? `Move ${projectName} to Trash` : undefined}
         className={cn(
-          "focus-ring flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-guard-red transition hover:bg-guard-redSoft",
+          "focus-ring text-guard-red transition motion-reduce:transition-none hover:bg-guard-redSoft",
+          triggerVariant === "icon"
+            ? "inline-flex h-9 w-9 items-center justify-center rounded-lg border border-guard-lineStrong bg-white hover:border-guard-red/30"
+            : "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm",
           triggerClassName
         )}
       >
         <Trash2 className="h-4 w-4 text-guard-red" aria-hidden="true" />
-        Move to Trash
+        {triggerVariant === "icon" ? <span className="sr-only">Move {projectName} to Trash</span> : "Move to Trash"}
       </button>
       <dialog
         ref={dialogRef}
