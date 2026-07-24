@@ -8,8 +8,8 @@ import {
   ListChecks
 } from "lucide-react";
 import { notFound } from "next/navigation";
-import { WorkspaceHeroIllustration } from "@/components/workspace-hero-illustration";
 import { WorkspaceProjectsDirectory } from "@/components/workspace-projects-directory";
+import { WorkspaceProjectsHeroIllustration } from "@/components/workspace-projects-hero-illustration";
 import type { WorkspaceProjectViewModel } from "@/components/workspace-project-card";
 import { getWorkspace } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
@@ -128,7 +128,7 @@ export default async function WorkspacePage({ params }: { params: Promise<{ work
               {workspace.description || "A public workspace for collaborative AI prompt evaluation."}
             </p>
           </div>
-          <WorkspaceHeroIllustration />
+          <WorkspaceProjectsHeroIllustration />
         </div>
       </section>
 
