@@ -1,5 +1,44 @@
 # Design QA
 
+## LaunchGuard Landing Page Redesign - July 24, 2026
+
+- Source visual truth: `C:\Users\Rohan\Downloads\ChatGPT Image Jul 24, 2026, 03_40_14 PM.png` (1448 × 1086 px).
+- Browser-rendered implementation: `C:\Users\Rohan\.codex\visualizations\2026\07\24\019f964e-be04-71b1-94a6-466ca50bb54c\launchguard-home-desktop-final.png` (1264 × 1160 px from a 1280 × 720 CSS browser viewport; browser capture normalized the page width by excluding the scrollbar).
+- Full-view comparison: `C:\Users\Rohan\.codex\visualizations\2026\07\24\019f964e-be04-71b1-94a6-466ca50bb54c\launchguard-home-comparison.png`. The 1448 px reference was proportionally normalized to the implementation capture width for the side-by-side review.
+- Focused hero comparison: `C:\Users\Rohan\.codex\visualizations\2026\07\24\019f964e-be04-71b1-94a6-466ca50bb54c\launchguard-home-hero-comparison.png`.
+- Mobile evidence: `C:\Users\Rohan\.codex\visualizations\2026\07\24\019f964e-be04-71b1-94a6-466ca50bb54c\launchguard-home-mobile-375.png`.
+- State: public static landing page with no authenticated or live-data dependency.
+
+### Findings
+
+- No actionable P0, P1, or P2 differences remain.
+- Fonts and typography: the implementation uses the existing Inter family and closely matches the reference weight, tracking, hierarchy, and three-line desktop heading wrap. At mobile widths, the heading wraps naturally without clipping.
+- Spacing and layout rhythm: the minimal header, two-column hero, compact dashboard, overlapping capability strip, equal-height feature grids, bordered five-step workflow, and final three-card section preserve the approved composition. The implementation is 74 px taller than the 1086 px reference at the reference width because real browser text metrics and readable responsive card content are not clipped or line-clamped.
+- Colors and visual tokens: surfaces, borders, shadows, purple actions, lavender icon treatments, green statuses, and red failure states use the repository's existing `guard-*` tokens and shadow utilities.
+- Image quality and asset fidelity: the source is product UI without photographic or illustrative raster assets. The implementation uses the repository's required Lucide icon family, abstract initials for reviewers, and semantic CSS for the permitted score/progress visualizations. No screenshot embedding, remote asset, placeholder, or new dependency was introduced.
+- Copy and content: all approved headings, body copy, dashboard metrics, error-theme percentages, workflow labels, metadata, and CTA labels are present. The header contains only the linked LaunchGuard brand and the page ends after the Why LaunchGuard cards.
+
+### Responsive, interaction, and accessibility evidence
+
+- Browser widths 320, 375, 768, 1024, and 1448 CSS px were measured. Document scroll width never exceeded the available content width; the dashboard remains contained, capabilities wrap, cards stack, and the five-step flow changes to a readable wrapped/stacked sequence.
+- Both hero links were exercised in the browser: Create Workspace navigated to `/workspaces/new`, and Explore Community Workspaces navigated to `/workspaces`. Both existing routes remained reachable and unchanged.
+- The page exposes exactly one `h1`, logical section headings, a labelled dashboard preview, and `Evaluation score: 78 out of 100` for the circular visualization.
+- Keyboard focus was exercised on the brand and both CTAs. Each computed the existing two-layer purple `focus-ring` treatment with a white offset.
+- The final root-page browser state reported no console warnings or errors.
+
+### Comparison history
+
+1. Pass 1 found P2 desktop density drift: the headline wrapped to four lines, the CTAs stacked, the hero extended too far vertically, and the lower card bodies were larger than the source.
+2. The hero grid was rebalanced, the desktop heading scale was refined, both CTAs were restored to one row, the header was tightened, and feature-card icon/text density was reduced.
+3. Post-fix full-view and focused comparisons show the approved three-line heading, side-by-side CTAs, dominant dashboard preview, compact horizontal capability/workflow sections, and aligned three-card grids. No actionable P0/P1/P2 differences remain.
+
+### Follow-up polish
+
+- P3: reviewer indicators use abstract LaunchGuard-colored initials rather than photographic avatars, as required to avoid external image dependencies.
+- P3: the implementation retains slightly roomier body-copy wrapping than the raster reference so text remains readable and untruncated across responsive sizes.
+
+final result: passed
+
 ## Workspace Project Dashboard Redesign - July 24, 2026
 
 - Source visual truth: `C:\Users\Rohan\Downloads\ChatGPT Image Jul 24, 2026, 01_52_02 PM.png` (1676 × 941 px).

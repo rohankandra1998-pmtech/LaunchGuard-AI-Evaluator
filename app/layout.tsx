@@ -5,8 +5,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "LaunchGuard AI Evaluator",
-  description: "Open collaborative workspaces for structured AI prompt evaluation."
+  title: "LaunchGuard — Evidence-based AI prompt evaluation",
+  description: "Build golden datasets, review AI outputs, understand failure patterns, and improve prompts through a structured collaborative workflow."
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
