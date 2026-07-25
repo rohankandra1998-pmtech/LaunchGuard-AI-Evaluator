@@ -29,6 +29,7 @@ const landingContainer =
 
 const capabilities: { label: string; icon: LucideIcon }[] = [
   { label: "Golden datasets", icon: Database },
+  { label: "Evaluation criteria", icon: ListChecks },
   { label: "Structured review", icon: ShieldCheck },
   { label: "Error analysis", icon: BarChart3 },
   { label: "Prompt versioning", icon: GitBranch },
@@ -337,7 +338,7 @@ export function LandingPage() {
         </section>
 
         <div className={landingContainer}>
-          <nav aria-label="LaunchGuard capabilities" className="-mt-5 relative z-10 grid overflow-hidden rounded-xl border border-guard-line bg-white shadow-card sm:grid-cols-2 lg:grid-cols-5">
+          <nav aria-label="LaunchGuard capabilities" className="-mt-5 relative z-10 grid overflow-hidden rounded-xl border border-guard-line bg-white shadow-card sm:grid-cols-2 lg:grid-cols-6">
             {capabilities.map(({ label, icon: Icon }) => (
               <div key={label} className="flex min-h-14 items-center justify-center gap-3 border-guard-line px-4 py-3 max-sm:border-b sm:[&:nth-child(odd)]:border-r lg:border-r lg:last:border-r-0">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-guard-primarySoft text-guard-primary">
