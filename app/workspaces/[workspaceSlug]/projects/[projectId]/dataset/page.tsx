@@ -3,8 +3,20 @@ import { notFound } from "next/navigation";
 import { getProductModel, getReasoningModel } from "@/lib/openai";
 import { createClient } from "@/lib/supabase/server";
 
-export default async function DatasetPage({ params }: { params: Promise<{ workspaceSlug: string; projectId: string }> }) {
+const overviewActions = new Set(["add-test-case", "run-outputs", "review"] as const);
+
+export default async function DatasetPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ workspaceSlug: string; projectId: string }>;
+  searchParams: Promise<{ action?: string }>;
+}) {
   const { workspaceSlug, projectId } = await params;
+  const { action } = await searchParams;
+  const initialAction = action && overviewActions.has(action as "add-test-case" | "run-outputs" | "review")
+    ? action as "add-test-case" | "run-outputs" | "review"
+    : undefined;
   const supabase = await createClient();
   const [{ data: project }, { data: prompts }, criteriaResult, { data: testCases }, { data: reviews }] = await Promise.all([
     supabase.from("projects").select("*").eq("id", projectId).single(),
@@ -36,6 +48,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ worksp
       reviews={reviews || []}
       ratings={ratings || []}
       supportedModels={[...new Set([getProductModel(), getReasoningModel()])]}
+      initialAction={initialAction}
     />
   );
 }

@@ -133,7 +133,8 @@ export function DatasetWorkspace({
   testCases,
   reviews,
   ratings,
-  supportedModels
+  supportedModels,
+  initialAction
 }: {
   workspaceSlug: string;
   project: Project;
@@ -143,22 +144,39 @@ export function DatasetWorkspace({
   reviews: HumanReview[];
   ratings: HumanReviewRating[];
   supportedModels: string[];
+  initialAction?: "add-test-case" | "run-outputs" | "review";
 }) {
   const router = useRouter();
   const activePrompt = promptVersions.find((prompt) => prompt.is_active) || promptVersions[0];
   const initialCase = testCases.find((testCase) => testCase.status === "generated") || testCases[0];
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const initialRunnableIds = initialAction === "run-outputs"
+    ? testCases.filter((testCase) => testCase.status === "draft").map((testCase) => testCase.id)
+    : [];
+  const initialReviewStatus = testCases.some((testCase) => testCase.status === "generated")
+    ? "generated"
+    : testCases.some((testCase) => testCase.status === "reviewed")
+      ? "reviewed"
+      : "all";
+  const [selectedIds, setSelectedIds] = useState<string[]>(initialRunnableIds);
   const [selectedCaseId, setSelectedCaseId] = useState(initialCase?.id || "");
   const [variableValuesOpen, setVariableValuesOpen] = useState(false);
   const [queueExpanded, setQueueExpanded] = useState(false);
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState(
+    initialAction === "review"
+      ? initialReviewStatus
+      : initialAction === "run-outputs" && initialRunnableIds.length
+        ? "draft"
+        : "all"
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [promptVersionId, setPromptVersionId] = useState(activePrompt?.id || "");
   const [model, setModel] = useState(supportedModels[0] || activePrompt?.model_used || "");
   const [busy, setBusy] = useState<"run" | "starter" | "save-starter" | "save-case" | "delete" | null>(null);
   const [toast, setToast] = useState<Toast>(null);
-  const [caseDialog, setCaseDialog] = useState<{ mode: "add" | "edit"; testCase: TestCase | null } | null>(null);
+  const [caseDialog, setCaseDialog] = useState<{ mode: "add" | "edit"; testCase: TestCase | null } | null>(
+    initialAction === "add-test-case" ? { mode: "add", testCase: null } : null
+  );
   const [deleteDialog, setDeleteDialog] = useState<TestCase | null>(null);
   const [generatedSuggestions, setGeneratedSuggestions] = useState<StarterSuggestion[]>([]);
   const [starterPromptVersionId, setStarterPromptVersionId] = useState("");

@@ -99,6 +99,43 @@ export async function createProject(formData: FormData) {
   redirect(projectPath(workspace.slug, project.id));
 }
 
+export async function updateProjectDetails(formData: FormData) {
+  const supabase = await createClient();
+  const { workspaceSlug, projectId } = workspaceProjectFields(formData);
+  const context = await requireWorkspaceProject(supabase, workspaceSlug, projectId);
+  const name = formString(formData, "name");
+  const productType = formString(formData, "product_type");
+  const goal = formString(formData, "goal");
+  const targetUser = formString(formData, "target_user");
+  const description = formString(formData, "description");
+
+  if (!name) throw new Error("Project name is required.");
+  if (name.length > 120) throw new Error("Project name must be 120 characters or fewer.");
+  if (productType.length > 120) throw new Error("AI product type must be 120 characters or fewer.");
+  if (goal.length > 250) throw new Error("Project goal must be 250 characters or fewer.");
+  if (targetUser.length > 250) throw new Error("Target user must be 250 characters or fewer.");
+  if (description.length > 1000) throw new Error("Description must be 1,000 characters or fewer.");
+
+  const { data: updated, error } = await supabase
+    .from("projects")
+    .update({
+      name,
+      product_type: productType,
+      goal,
+      target_user: targetUser,
+      description: description || null
+    })
+    .eq("id", projectId)
+    .eq("workspace_id", context.workspace.id)
+    .is("trashed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!updated) throw new Error("Project could not be updated.");
+
+  revalidateProjectActivityPaths(workspaceSlug, projectId);
+}
+
 export async function moveProjectToTrash(formData: FormData) {
   const supabase = await createClient();
   const { workspaceSlug, projectId } = workspaceProjectFields(formData);
