@@ -16,6 +16,16 @@ body {
   color: #39354d;
 }
 
+.landing-hero-bg {
+  background:
+    radial-gradient(circle at 88% 42%, rgba(238, 233, 255, 0.7), transparent 34%),
+    linear-gradient(180deg, #ffffff 0%, #fbfaff 100%);
+}
+
+.score-ring {
+  background: conic-gradient(#6d3df5 0deg 280.8deg, #eee9ff 280.8deg 360deg);
+}
+
 textarea,
 input,
 select {
