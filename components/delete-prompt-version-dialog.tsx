@@ -4,17 +4,20 @@ import { useId, useRef } from "react";
 import { Trash2 } from "lucide-react";
 import { deletePromptVersion } from "@/app/actions";
 import { SubmitButton } from "@/components/submit-button";
+import { cn } from "@/lib/utils";
 
 export function DeletePromptVersionDialog({
   workspaceSlug,
   projectId,
   versionId,
-  versionNumber
+  versionNumber,
+  triggerClassName
 }: {
   workspaceSlug: string;
   projectId: string;
   versionId: string;
   versionNumber: number;
+  triggerClassName?: string;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -25,7 +28,10 @@ export function DeletePromptVersionDialog({
       <button
         type="button"
         onClick={() => dialogRef.current?.showModal()}
-        className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-guard-red px-4 py-2 text-sm font-semibold text-white transition hover:bg-guard-red/80"
+        className={cn(
+          "focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-guard-red px-4 py-2 text-sm font-semibold text-white transition hover:bg-guard-red/80",
+          triggerClassName
+        )}
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
         Delete
