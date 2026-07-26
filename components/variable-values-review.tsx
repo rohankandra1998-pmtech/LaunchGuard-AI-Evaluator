@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { CopyButton } from "@/components/copy-button";
 import { Badge, TextInput } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import type { PromptVariable } from "@/lib/types";
+import type { PromptVariable, VariableUsage, VariableValueSource } from "@/lib/types";
 
 type VariableValue = string | number | boolean | null;
 type DrawerMode = "focused" | "all";
@@ -18,6 +18,7 @@ type NormalizedVariable = {
   required: boolean;
   description: string | null;
   value: VariableValue | undefined;
+  source: VariableValueSource | null;
   hasSchemaMetadata: boolean;
 };
 
@@ -25,6 +26,7 @@ type VariableValuesReviewProps = {
   testCaseId: string;
   variableValues: Record<string, VariableValue>;
   variableSchema: PromptVariable[];
+  variableUsage?: VariableUsage;
   hasGeneratedOutput: boolean;
   onOpenChange?: (open: boolean) => void;
 };
@@ -37,7 +39,7 @@ const typeLabels: Record<PromptVariable["type"], string> = {
   select: "Select"
 };
 
-function normalizeVariables(variableSchema: PromptVariable[], variableValues: Record<string, VariableValue>): NormalizedVariable[] {
+function normalizeVariables(variableSchema: PromptVariable[], variableValues: Record<string, VariableValue>, variableUsage?: VariableUsage): NormalizedVariable[] {
   const variables: NormalizedVariable[] = [];
   const seen = new Set<string>();
 
@@ -50,7 +52,8 @@ function normalizeVariables(variableSchema: PromptVariable[], variableValues: Re
       type: variable.type,
       required: variable.required,
       description: variable.description,
-      value: Object.prototype.hasOwnProperty.call(variableValues, variable.key) ? variableValues[variable.key] : undefined,
+      value: variableUsage?.[variable.key] ? variableUsage[variable.key].value : (Object.prototype.hasOwnProperty.call(variableValues, variable.key) ? variableValues[variable.key] : undefined),
+      source: variableUsage?.[variable.key]?.source ?? null,
       hasSchemaMetadata: true
     });
   }
@@ -58,7 +61,13 @@ function normalizeVariables(variableSchema: PromptVariable[], variableValues: Re
   for (const [key, value] of Object.entries(variableValues)) {
     if (seen.has(key)) continue;
     seen.add(key);
-    variables.push({ key, label: key, type: "text", required: false, description: null, value, hasSchemaMetadata: false });
+    variables.push({ key, label: key, type: "text", required: false, description: null, value: variableUsage?.[key] ? variableUsage[key].value : value, source: variableUsage?.[key]?.source ?? null, hasSchemaMetadata: false });
+  }
+
+  for (const [key, usage] of Object.entries(variableUsage || {})) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    variables.push({ key, label: key, type: "text", required: false, description: null, value: usage.value, source: usage.source, hasSchemaMetadata: false });
   }
 
   return variables;
@@ -78,8 +87,8 @@ function buildCopyAllText(variables: NormalizedVariable[]) {
   return variables.map((variable) => `${variable.label}\n{{${variable.key}}}\n${formatVariableValue(variable.value)}`).join("\n\n");
 }
 
-export function VariableValuesReview({ testCaseId, variableValues, variableSchema, hasGeneratedOutput, onOpenChange }: VariableValuesReviewProps) {
-  const variables = useMemo(() => normalizeVariables(variableSchema, variableValues), [variableSchema, variableValues]);
+export function VariableValuesReview({ testCaseId, variableValues, variableSchema, variableUsage, hasGeneratedOutput, onOpenChange }: VariableValuesReviewProps) {
+  const variables = useMemo(() => normalizeVariables(variableSchema, variableValues, variableUsage), [variableSchema, variableUsage, variableValues]);
   const [selectedKey, setSelectedKey] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState<DrawerMode>("focused");
@@ -271,7 +280,7 @@ function VariableValuesDrawer({ variant, variables, selectedKey, mode, search, e
           )}
           <div className="mt-5 flex items-start gap-2 rounded-xl border border-guard-primaryLine bg-guard-primarySoft/60 p-4 text-xs leading-5 text-guard-primaryHover">
             <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>{hasGeneratedOutput ? "These are the exact values stored with this test case and used when generating its current output. They are read-only." : "These are the values currently stored with this test case. They are read-only."}</p>
+            <p>{hasGeneratedOutput ? "These are the exact generation-time values and provenance for the selected Prompt Version result. They are read-only." : "These are the values currently stored with this test case. They are read-only."}</p>
           </div>
         </div>
       </div>
@@ -289,7 +298,7 @@ function VariableCard({ variable, selected, expanded, onToggle }: { variable: No
     <article className={cn("rounded-xl border bg-white transition", selected ? "border-guard-primaryLine shadow-card" : "border-guard-line")}>
       <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={contentId} className="focus-ring flex w-full items-start justify-between gap-3 rounded-xl px-4 py-3 text-left">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><span className="break-words text-sm font-semibold text-guard-ink">{variable.label}</span>{selected ? <Badge tone="primary">Selected</Badge> : null}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="break-words text-sm font-semibold text-guard-ink">{variable.label}</span>{selected ? <Badge tone="primary">Selected</Badge> : null}{variable.source ? <Badge tone="neutral">{variable.source === "override" ? "Override" : variable.source === "default" ? "Default" : "Empty"}</Badge> : null}</div>
           <span className="mt-1 block break-all font-mono text-[11px] text-guard-muted">{`{{${variable.key}}}`}</span>
         </div>
         {expanded ? <ChevronUp aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-guard-primary" /> : <ChevronDown aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-guard-muted" />}

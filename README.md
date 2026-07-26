@@ -61,7 +61,16 @@ The schema explicitly grants Data API access to `anon` and `authenticated`, enab
 
 ## Existing Supabase Project Migration
 
-Back up the database before applying any production migration. Existing account-based installations must first run `supabase/migrations/20260711214913_public_workspaces.sql`, then apply every later committed migration in timestamp order: `supabase/migrations/20260715223000_propagate_project_activity.sql`, `supabase/migrations/20260716120000_project_trash_retention.sql`, `supabase/migrations/20260717221000_prompt_version_variable_schema.sql`, `supabase/migrations/20260719233000_evaluation_criteria_sort_order.sql`, and `supabase/migrations/20260723120000_prompt_proposal_drafts.sql`.
+Back up the database before applying any production migration. Existing account-based installations must first run `supabase/migrations/20260711214913_public_workspaces.sql`, then apply every later committed migration in timestamp order:
+
+1. `supabase/migrations/20260715223000_propagate_project_activity.sql`
+2. `supabase/migrations/20260716120000_project_trash_retention.sql`
+3. `supabase/migrations/20260717221000_prompt_version_variable_schema.sql`
+4. `supabase/migrations/20260719233000_evaluation_criteria_sort_order.sql`
+5. `supabase/migrations/20260723120000_prompt_proposal_drafts.sql`
+6. `supabase/migrations/20260724010000_track_runtime_variable_provenance.sql`
+7. `supabase/migrations/20260724051028_persist_error_analysis_prompt_provenance.sql`
+8. `supabase/migrations/20260726002138_prompt_version_evaluation_history.sql`
 
 The migration:
 
@@ -79,7 +88,17 @@ For a repository linked with the Supabase CLI, apply committed migrations with:
 npx supabase db push
 ```
 
-For a project managed through the dashboard, paste each unapplied migration into the SQL Editor and run it once in timestamp order. The project-activity timestamp migration must be applied before the Trash-retention migration, the prompt-variable migration must follow Trash retention, the Evaluation Criteria ordering migration must follow that, and the Prompt Proposal drafts migration must run last. The criteria migration adds project-scoped `sort_order`, backfills existing criteria in their previous `created_at` order with `id` as a deterministic tie-breaker, and installs the atomic reorder function. The final migration persists one reviewable Prompt Proposal draft per project until it is explicitly discarded or saved as a Prompt Version. The retention migration enables `pg_cron`; Supabase Cron must be available for the daily cleanup schedule to be created. The legacy `profiles` table may remain for historical data, but the application does not query it or depend on Supabase Auth.
+For a project managed through the dashboard, paste each unapplied migration into the SQL Editor and run it once in timestamp order. The criteria migration adds project-scoped `sort_order`, backfills existing criteria in their previous `created_at` order with `id` as a deterministic tie-breaker, and installs the atomic reorder function. The Prompt Proposal migration persists editable drafts, the provenance migrations preserve generation-time variable and report context, and the Prompt-Version evaluation-history migration converts outputs and reviews to the version-specific identity described below. The retention migration enables `pg_cron`; Supabase Cron must be available for the daily cleanup schedule to be created. The legacy `profiles` table may remain for historical data, but the application does not query it or depend on Supabase Auth.
+
+The evaluation-history migration is data preserving but intentionally strict. It deduplicates `generated_outputs` only within the same `test_case_id + prompt_version_id`, preferring the row represented by the `test_cases` compatibility mirror and otherwise the newest timestamp and ID. It creates a missing history row for a valid mirrored output, links each existing human review to that version-specific output, and aborts with a clear exception instead of deleting any review that cannot be linked. Back up and inspect unusual legacy rows before applying it.
+
+## Prompt-Version Evaluation History
+
+`generated_outputs` is the canonical evaluation-result table. LaunchGuard keeps at most one current result for each `test_case_id + prompt_version_id`; the selected model is stored on that result and is not part of the identity. Changing the model dropdown alone does not change status. Rerunning the same case and Prompt Version deletes and reinserts only that pair, gives the replacement a new `generated_output_id`, and cascades away only that result's review and ratings.
+
+Human reviews belong to `generated_output_id`, so switching Prompt Versions restores that version's output, model, variable provenance, ratings, and notes. Prompt Versions with results under other versions show `Needs Run`, while a case with no result anywhere remains `Draft`. Project Overview, Error Analysis, Prompt Proposals, report workflow state, and CSV rows all use these canonical version-specific relationships rather than the compatibility mirrors on `test_cases`.
+
+Once a Prompt Version has generated outputs, Error Analysis reports, or a Prompt Proposal draft, its material behavior fields (`system_prompt`, `variable_schema`, and `model_used`) are immutable. Duplicate it or create a new Prompt Version to preserve the meaning of historical evidence; notes-only edits remain allowed.
 
 ## Project Trash Lifecycle
 
@@ -184,3 +203,4 @@ Every AI route validates workspace, project, prompt-version, and test-case relat
 - OpenAI usage is paid by the server-side API key owner and is intentionally uncapped in this prototype.
 - Concurrent editors can overwrite one another because real-time conflict handling is not included.
 - LLM-as-a-judge remains outside this MVP; ratings entered in Golden Dataset are human-authored and remain stored in `human_reviews` and `human_review_ratings`.
+- Evaluation criteria are shared and are not versioned. Historical rating rows retain criterion IDs, but later edits to a criterion definition do not preserve the previous wording; criteria mutations instead mark reports and Prompt Proposal drafts stale.

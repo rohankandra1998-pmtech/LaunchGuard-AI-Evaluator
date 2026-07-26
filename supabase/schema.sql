@@ -112,11 +112,12 @@ create table public.human_reviews (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
   test_case_id uuid not null references public.test_cases(id) on delete cascade,
+  generated_output_id uuid not null references public.generated_outputs(id) on delete cascade,
   failure_category text,
   severity public.review_severity,
   human_notes text,
   reviewed_at timestamptz not null default now(),
-  unique(test_case_id)
+  unique(generated_output_id)
 );
 
 create table public.human_review_ratings (
@@ -133,6 +134,7 @@ create table public.error_analysis_reports (
   project_id uuid not null references public.projects(id) on delete cascade,
   prompt_version_id uuid references public.prompt_versions(id) on delete set null,
   summary jsonb not null,
+  is_stale boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -162,9 +164,10 @@ create table public.prompt_proposal_drafts (
   failed_test_case_count integer not null default 0
     constraint prompt_proposal_drafts_failed_count_nonnegative
     check (failed_test_case_count >= 0),
+  is_stale boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint prompt_proposal_drafts_one_per_project unique (project_id)
+  constraint prompt_proposal_drafts_project_source_prompt_key unique (project_id, source_prompt_version_id)
 );
 
 create index projects_workspace_updated_idx on public.projects(workspace_id, updated_at desc);
@@ -184,7 +187,11 @@ create index generated_outputs_project_created_idx on public.generated_outputs(p
 create index generated_outputs_eval_run_idx on public.generated_outputs(eval_run_id) where eval_run_id is not null;
 create index generated_outputs_test_case_idx on public.generated_outputs(test_case_id);
 create index generated_outputs_prompt_version_idx on public.generated_outputs(prompt_version_id) where prompt_version_id is not null;
+create unique index generated_outputs_test_case_prompt_version_unique
+  on public.generated_outputs(test_case_id, prompt_version_id)
+  where prompt_version_id is not null;
 create index human_reviews_project_reviewed_idx on public.human_reviews(project_id, reviewed_at desc);
+create index human_reviews_generated_output_idx on public.human_reviews(generated_output_id);
 create index human_review_ratings_review_idx on public.human_review_ratings(review_id);
 create index human_review_ratings_criterion_idx on public.human_review_ratings(criterion_id);
 create index error_reports_project_created_idx on public.error_analysis_reports(project_id, created_at desc);
@@ -381,6 +388,162 @@ begin
 end;
 $$;
 
+create or replace function public.validate_human_review_generated_output()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  output_project_id uuid;
+  output_test_case_id uuid;
+begin
+  select generated_output.project_id, generated_output.test_case_id
+  into output_project_id, output_test_case_id
+  from public.generated_outputs as generated_output
+  where generated_output.id = new.generated_output_id;
+
+  if not found then
+    raise exception 'Generated output does not exist.' using errcode = '23503';
+  end if;
+
+  if new.project_id is distinct from output_project_id
+    or new.test_case_id is distinct from output_test_case_id then
+    raise exception
+      'Human review project and test case must match the referenced generated output.'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$$;
+
+create or replace function public.mark_evaluation_artifacts_stale(
+  p_project_id uuid,
+  p_prompt_version_ids uuid[] default null
+)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  update public.error_analysis_reports
+  set is_stale = true
+  where project_id = p_project_id
+    and (
+      p_prompt_version_ids is null
+      or prompt_version_id = any(p_prompt_version_ids)
+    );
+
+  update public.prompt_proposal_drafts
+  set is_stale = true
+  where project_id = p_project_id
+    and (
+      p_prompt_version_ids is null
+      or source_prompt_version_id = any(p_prompt_version_ids)
+    );
+end;
+$$;
+
+create or replace function public.mark_project_artifacts_stale_from_criterion()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  affected_project_id uuid;
+begin
+  if tg_op = 'DELETE' then
+    affected_project_id := old.project_id;
+  else
+    affected_project_id := new.project_id;
+  end if;
+  perform public.mark_evaluation_artifacts_stale(affected_project_id, null);
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.replace_latest_generated_output(
+  p_project_id uuid,
+  p_eval_run_id uuid,
+  p_test_case_id uuid,
+  p_prompt_version_id uuid,
+  p_model_used text,
+  p_output_text text,
+  p_variable_usage jsonb
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  new_generated_output_id uuid;
+begin
+  if p_prompt_version_id is null then
+    raise exception 'Prompt Version ID is required.' using errcode = '22004';
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended(p_test_case_id::text || ':' || p_prompt_version_id::text, 0)
+  );
+
+  if not exists (
+    select 1
+    from public.test_cases
+    where id = p_test_case_id
+      and project_id = p_project_id
+  ) then
+    raise exception 'Test case does not belong to this project.' using errcode = '23503';
+  end if;
+
+  if not exists (
+    select 1
+    from public.prompt_versions
+    where id = p_prompt_version_id
+      and project_id = p_project_id
+  ) then
+    raise exception 'Prompt Version does not belong to this project.' using errcode = '23503';
+  end if;
+
+  perform public.mark_evaluation_artifacts_stale(
+    p_project_id,
+    array[p_prompt_version_id]::uuid[]
+  );
+
+  delete from public.generated_outputs
+  where test_case_id = p_test_case_id
+    and prompt_version_id = p_prompt_version_id;
+
+  insert into public.generated_outputs (
+    project_id,
+    eval_run_id,
+    test_case_id,
+    prompt_version_id,
+    model_used,
+    output_text,
+    variable_usage
+  )
+  values (
+    p_project_id,
+    p_eval_run_id,
+    p_test_case_id,
+    p_prompt_version_id,
+    p_model_used,
+    p_output_text,
+    coalesce(p_variable_usage, '{}'::jsonb)
+  )
+  returning id into new_generated_output_id;
+
+  return new_generated_output_id;
+end;
+$$;
+
 create or replace function public.save_prompt_proposal_as_version(
   p_project_id uuid,
   p_draft_id uuid,
@@ -397,6 +560,7 @@ declare
   draft_proposal jsonb;
   draft_source_prompt_version_id uuid;
   draft_source_error_analysis_report_id uuid;
+  draft_is_stale boolean;
   source_variable_schema jsonb;
   next_version_number integer;
   new_prompt_version_id uuid;
@@ -408,12 +572,14 @@ begin
     draft.proposal,
     draft.source_prompt_version_id,
     draft.source_error_analysis_report_id,
+    draft.is_stale,
     source_prompt.variable_schema
   into
     draft_prompt,
     draft_proposal,
     draft_source_prompt_version_id,
     draft_source_error_analysis_report_id,
+    draft_is_stale,
     source_variable_schema
   from public.prompt_proposal_drafts as draft
   join public.prompt_versions as source_prompt
@@ -424,6 +590,12 @@ begin
 
   if not found then
     raise exception 'Prompt Proposal draft does not belong to this project.' using errcode = 'P0002';
+  end if;
+
+  if draft_is_stale then
+    raise exception
+      'This Prompt Proposal is stale because evaluation evidence changed. Run Error Analysis and create a fresh proposal.'
+      using errcode = 'P0001';
   end if;
 
   select coalesce(max(prompt_version.version_number), 0) + 1
@@ -464,7 +636,13 @@ end;
 $$;
 
 revoke execute on function public.save_prompt_proposal_as_version(uuid, uuid, text, text) from public;
+revoke execute on function public.validate_human_review_generated_output() from public;
+revoke execute on function public.mark_project_artifacts_stale_from_criterion() from public;
+revoke execute on function public.mark_evaluation_artifacts_stale(uuid, uuid[]) from public;
+revoke execute on function public.replace_latest_generated_output(uuid, uuid, uuid, uuid, text, text, jsonb) from public;
 grant execute on function public.save_prompt_proposal_as_version(uuid, uuid, text, text) to anon, authenticated;
+grant execute on function public.mark_evaluation_artifacts_stale(uuid, uuid[]) to anon, authenticated;
+grant execute on function public.replace_latest_generated_output(uuid, uuid, uuid, uuid, text, text, jsonb) to anon, authenticated;
 
 create or replace function public.set_workspace_slug()
 returns trigger
@@ -526,6 +704,11 @@ create trigger touch_project_from_evaluation_criteria_activity
 after insert or update or delete on public.evaluation_criteria
 for each row execute function public.touch_project_from_child_activity();
 
+drop trigger if exists mark_project_artifacts_stale_from_criterion on public.evaluation_criteria;
+create trigger mark_project_artifacts_stale_from_criterion
+after insert or update or delete on public.evaluation_criteria
+for each row execute function public.mark_project_artifacts_stale_from_criterion();
+
 drop trigger if exists touch_project_from_test_cases_activity on public.test_cases;
 create trigger touch_project_from_test_cases_activity
 after insert or update or delete on public.test_cases
@@ -545,6 +728,12 @@ drop trigger if exists touch_project_from_human_reviews_activity on public.human
 create trigger touch_project_from_human_reviews_activity
 after insert or update or delete on public.human_reviews
 for each row execute function public.touch_project_from_child_activity();
+
+drop trigger if exists validate_human_review_generated_output on public.human_reviews;
+create trigger validate_human_review_generated_output
+before insert or update of generated_output_id, project_id, test_case_id
+on public.human_reviews
+for each row execute function public.validate_human_review_generated_output();
 
 drop trigger if exists touch_project_from_error_analysis_reports_activity on public.error_analysis_reports;
 create trigger touch_project_from_error_analysis_reports_activity

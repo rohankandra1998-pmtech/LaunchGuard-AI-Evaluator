@@ -113,6 +113,10 @@ export function PromptVNextDiffWorkspace({
   }
 
   function beginEditing() {
+    if (data.is_stale) {
+      setPersistenceError("This proposal is stale. Run Error Analysis and create a fresh proposal before editing or saving.");
+      return;
+    }
     setEditingText(proposedText);
     setIsEditing(true);
     setMobilePane("after");
@@ -149,6 +153,10 @@ export function PromptVNextDiffWorkspace({
   }
 
   function save() {
+    if (data.is_stale) {
+      setPersistenceError("This proposal is stale. Run Error Analysis and create a fresh proposal before saving it as a Prompt Version.");
+      return;
+    }
     if (saving || saveInFlight.current) return;
     if (!proposedText.trim()) {
       setPersistenceError("The proposed system prompt cannot be empty.");
@@ -176,6 +184,11 @@ export function PromptVNextDiffWorkspace({
     <section aria-labelledby="prompt-proposal-heading" className="space-y-4 pb-2">
       <div className="rounded-xl border border-guard-line bg-white p-5 shadow-card">
         <h2 id="prompt-proposal-heading" className="text-lg font-semibold text-guard-ink">Prompt Proposal</h2>
+        {data.is_stale ? (
+          <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-guard-amberSoft p-3 text-sm leading-6 text-guard-amber">
+            This proposal is stale because evaluation evidence changed. It remains available for reference, but it cannot be edited or saved. Run Error Analysis and create a fresh proposal.
+          </p>
+        ) : null}
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[12rem_10rem_10rem_minmax(15rem,0.85fr)_minmax(20rem,1.15fr)]">
           <div className="rounded-lg border border-guard-primaryLine bg-guard-primarySoft px-4 py-3">
             <p className="text-xs font-medium text-guard-muted">Version proposal</p>
@@ -310,12 +323,12 @@ export function PromptVNextDiffWorkspace({
               </button>
             </>
           ) : (
-            <button type="button" onClick={beginEditing} disabled={saving || discardPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg border border-guard-lineStrong bg-white px-4 py-2 text-sm font-semibold text-guard-text hover:bg-guard-surfaceMuted disabled:opacity-50">
+            <button type="button" onClick={beginEditing} disabled={data.is_stale || saving || discardPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg border border-guard-lineStrong bg-white px-4 py-2 text-sm font-semibold text-guard-text hover:bg-guard-surfaceMuted disabled:opacity-50">
               <Pencil aria-hidden="true" className="h-4 w-4" />
               Edit proposal
             </button>
           )}
-          <button type="button" onClick={save} disabled={saving || isEditing || discardPending || editingPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg bg-guard-primary px-5 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:cursor-not-allowed disabled:bg-slate-300">
+          <button type="button" onClick={save} disabled={data.is_stale || saving || isEditing || discardPending || editingPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg bg-guard-primary px-5 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:cursor-not-allowed disabled:bg-slate-300">
             <Save aria-hidden="true" className="h-4 w-4" />
             {saving ? "Saving prompt versionâ€¦" : "Save as next prompt version"}
           </button>

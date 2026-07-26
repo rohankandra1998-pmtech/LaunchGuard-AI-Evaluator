@@ -9,7 +9,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ worksp
   const supabase = await createClient();
   const context = await getWorkspaceProject(supabase, workspaceSlug, projectId);
   if (!context) notFound();
-  const [promptsResult, criteriaResult, testCasesResult, reviewsResult] = await Promise.all([
+  const [promptsResult, criteriaResult, testCasesResult, generatedOutputsResult, reviewsResult] = await Promise.all([
     supabase
       .from("prompt_versions")
       .select("id, version_number, is_active")
@@ -21,23 +21,29 @@ export default async function ProjectPage({ params }: { params: Promise<{ worksp
       .eq("project_id", projectId),
     supabase
       .from("test_cases")
-      .select("id, generated_ai_output")
+      .select("id")
+      .eq("project_id", projectId),
+    supabase
+      .from("generated_outputs")
+      .select("id, test_case_id, prompt_version_id")
       .eq("project_id", projectId),
     supabase
       .from("human_reviews")
-      .select("test_case_id")
+      .select("generated_output_id")
       .eq("project_id", projectId)
   ]);
-  for (const result of [promptsResult, criteriaResult, testCasesResult, reviewsResult]) {
+  for (const result of [promptsResult, criteriaResult, testCasesResult, generatedOutputsResult, reviewsResult]) {
     if (result.error) throw result.error;
   }
 
   const prompts = promptsResult.data ?? [];
   const criteria = criteriaResult.data ?? [];
   const testCases = testCasesResult.data ?? [];
+  const generatedOutputs = generatedOutputsResult.data ?? [];
   const reviews = reviewsResult.data ?? [];
   const state = deriveProjectOverviewState({
     criteriaCount: criteria.length,
+    generatedOutputs,
     promptVersions: prompts,
     reviews,
     testCases

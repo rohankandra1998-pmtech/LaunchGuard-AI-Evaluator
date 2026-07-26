@@ -436,6 +436,98 @@ final result: passed
 
 final result: blocked
 
+## Prompt-Version Evaluation History - July 25, 2026
+
+### Feature scope
+
+- Preserves one latest evaluation result for each `test_case_id + prompt_version_id`.
+- Keeps model, output text, generation-time variable provenance, review, notes, and criterion ratings attached to that Prompt Version result.
+- Isolates Golden Dataset state, Error Analysis, Prompt Proposals, report workflow state, Project Overview progress, and CSV rows by Prompt Version.
+- Makes evaluated Prompt Versions materially immutable and marks downstream artifacts stale when their evidence changes.
+
+### Schema migration and exact identity
+
+- Migration: `supabase/migrations/20260726002138_prompt_version_evaluation_history.sql`.
+- Canonical identity: `test_case_id + prompt_version_id`. Model is result metadata and is not part of the key.
+- `generated_outputs` receives a partial unique index for non-null Prompt Version IDs.
+- `human_reviews.generated_output_id` is required, unique, foreign-keyed to `generated_outputs(id)`, and cascades on output deletion. A database trigger rejects mismatched review project/test-case relationships.
+- `replace_latest_generated_output` uses a transaction-scoped advisory lock, deletes the existing pair, and inserts a new output identity so stale review forms cannot attach to a rerun.
+- Prompt Proposal drafts are unique by `project_id + source_prompt_version_id`.
+- Error Analysis reports and Prompt Proposal drafts receive `is_stale`.
+
+### Backfill and deduplication
+
+- Deduplication never crosses Prompt Versions and never treats model as part of the identity.
+- Within a pair, the row matching the `test_cases` compatibility mirror is preferred; otherwise the newest `created_at` and then highest ID wins.
+- A valid mirrored output missing from history is inserted with preserved project, test case, Prompt Version, model fallback, output, variable usage, and timestamp.
+- Existing reviews prefer the compatibility mirror's Prompt Version output and fall back only to the newest valid non-null Prompt Version output for the same case.
+- The migration raises a clear exception if any review remains unresolved; it does not delete unresolved reviews.
+
+### Golden Dataset behavior
+
+- The Prompt Version dropdown is read-only UI state and immediately switches statuses, counts, filters, output, stored model, variable provenance, review, notes, and ratings.
+- Status rules are `Draft`, `Needs Run`, `Ready to Review`, and `Reviewed`, derived from canonical outputs and reviews rather than `test_cases.status`.
+- Model dropdown changes do not affect displayed evaluation status. Reruns replace only the selected case and Prompt Version.
+- Test-case edits delete all of that case's generated outputs and cascaded reviews/ratings after marking every affected Prompt Version's artifacts stale.
+
+### Error Analysis and Prompt Proposal isolation
+
+- Error Analysis resolves the active Prompt Version, loads only that version's generated outputs, joins reviews by `generated_output_id`, and uses generated-output variable provenance. Only reviewed Average/Bad ratings become failures.
+- New reports are current for the active Prompt Version and stale the matching proposal draft.
+- Prompt Proposal generation uses only the latest non-stale report for the active Prompt Version plus matching outputs, reviews, ratings, test cases, and provenance.
+- Draft upsert uses `project_id,source_prompt_version_id`; switching active versions restores the matching draft.
+- Stale reports remain in history. Stale drafts remain viewable and discardable but cannot be edited or saved; both the server action and database function reject saving.
+
+### Project Overview, reports, and CSV
+
+- Project Overview counts only active-Prompt outputs and reviews: output, ready, reviewed, needs-run, remaining, and completion.
+- Report history labels the source Prompt Version (or legacy/unknown), stale/current state, and creation timestamp.
+- CSV emits one row per canonical generated output and one Draft row only for cases with no output under any Prompt Version. Reviews and ratings join by `generated_output_id`.
+
+### Browser scenarios completed
+
+- Verified active Prompt v2 initially showed 9 Ready to Review cases and exact v2 output/model.
+- Switched to Prompt v3 without a write: all 9 cases changed to Needs Run, the queue summary and filter count updated, the panel said no v3 result exists, and no ReviewForm rendered.
+- Switched back to Prompt v2: the exact v2 output and stored `gpt-4.1` badge returned and ReviewForm rendered.
+- Changed only the model dropdown to `gpt-5`: status remained Ready to Review and the displayed stored result model remained `gpt-4.1`.
+- Kept the Needs Run filter active while switching v3 to v2: the count changed from 9 to 0 and the matching-case empty state appeared immediately.
+- Verified `action=review` selected the active Prompt v2, selected Ready to Review, and prioritized a reviewable case.
+- Opened generation-time variable details and verified Default provenance badges and exact values; Escape closed the drawer and restored focus to `View all values`.
+- Verified 390 x 844 and 1680 x 943 layouts had no horizontal page overflow; status, Prompt Version, and model selectors remained visible.
+- Requested CSV successfully and verified the required 15-column header. The connected pre-migration database still contains duplicate historical output rows, so its row count is not an acceptance result for post-migration deduplication.
+
+### Browser scenarios not completed
+
+- The connected database has not applied this migration: `human_reviews.generated_output_id` returns PostgreSQL error `42703`. Production/connected data was not mutated to force validation.
+- Therefore review creation/update, separate v2/v3 review restoration, rerun replacement/cascade, stale-form rejection, Error Analysis generation, Prompt Proposal generation/restoration, stale report/draft transitions, and active-version Project Overview rendering were not safely exercised end to end.
+- No local Supabase database was available: Docker and `psql` are not installed. Fresh-schema and existing-base migration execution remain deployment validation requirements.
+
+### Accessibility checks
+
+- Version-aware status text appears in queue badges, filter options, accessible case names, and compact/full queue labels.
+- Needs Run does not expose review controls.
+- Review hidden fields bind the output and expected Prompt Version for server validation.
+- Escape focus restoration passed for the variable drawer.
+- Mobile and desktop controls retained visible, non-overflowing layouts.
+
+### Validation outcomes
+
+- `npm install`: passed; 374 packages audited, 0 vulnerabilities.
+- `npm run typecheck`: passed.
+- `npm run lint`: passed with no warnings or errors.
+- `npm run build`: initial sandboxed run failed with `spawn EPERM`; approved worker execution then passed, including type/lint checks and all 12 static pages.
+- `git diff --check`: passed; only existing Windows LF-to-CRLF notices were emitted.
+- `node --test --experimental-strip-types lib/project-overview.test.ts lib/prompt-evaluation-state.test.ts`: passed 15/15 after approved worker execution. Node emitted only module-type performance warnings.
+
+### Genuine remaining limitations and migration concerns
+
+- Evaluation criteria definitions are not versioned. Historical rating rows retain criterion IDs, while criteria mutations mark reports and drafts stale.
+- Legacy `generated_outputs` rows with null Prompt Version IDs remain as legacy data and are not valid version-specific results.
+- The application keeps only the latest result per test case and Prompt Version; it does not add per-model or unlimited rerun history.
+- Apply and validate the migration on a disposable copy of existing data before production deployment, especially installations with reviews that cannot be resolved to a non-null Prompt Version output.
+
+final result: implementation passed static, unit, build, and non-mutating browser checks; database mutation QA blocked pending migration application in a disposable Supabase environment
+
 ## Variable Values Review Drawer - July 22, 2026
 
 ## Evidence

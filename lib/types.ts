@@ -5,6 +5,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type RatingLabel = "Good" | "Average" | "Bad";
 export type Severity = "Low" | "Medium" | "High";
 export type TestCaseStatus = "draft" | "generated" | "reviewed";
+export type PromptEvaluationStatus = "draft" | "needs_run" | "generated" | "reviewed";
 export type CaseType = "normal" | "edge" | "ambiguous" | "missing_context" | "adversarial" | "tone_sensitive";
 export type PromptVariableType = "text" | "long_text" | "number" | "boolean" | "select";
 export type VariableValueSource = "default" | "override" | "empty";
@@ -97,10 +98,23 @@ export type TestCase = {
   updated_at: string;
 };
 
+export type GeneratedOutput = {
+  id: string;
+  project_id: string;
+  eval_run_id: string | null;
+  test_case_id: string;
+  prompt_version_id: string | null;
+  model_used: string;
+  output_text: string;
+  variable_usage: VariableUsage;
+  created_at: string;
+};
+
 export type HumanReview = {
   id: string;
   project_id: string;
   test_case_id: string;
+  generated_output_id: string;
   failure_category: string | null;
   severity: Severity | null;
   human_notes: string | null;
@@ -120,6 +134,7 @@ export type ErrorAnalysisReport = {
   project_id: string;
   prompt_version_id: string | null;
   summary: Record<string, unknown>;
+  is_stale: boolean;
   created_at: string;
 };
 
@@ -140,6 +155,7 @@ export type PromptProposalDraft = {
   proposal: PromptVNextResponse;
   current_proposed_prompt: string;
   failed_test_case_count: number;
+  is_stale: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -152,4 +168,5 @@ export type PromptProposalResponse = {
   failed_test_case_count: number;
   proposal: PromptVNextResponse;
   current_proposed_prompt: string;
+  is_stale: boolean;
 };

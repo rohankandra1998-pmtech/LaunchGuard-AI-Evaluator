@@ -7,21 +7,28 @@ export type ProjectOverviewAction =
   | "error-analysis";
 
 type PromptSummary = {
+  id: string;
   is_active: boolean;
   version_number: number;
 };
 
 type TestCaseSummary = {
-  generated_ai_output: string | null;
   id: string;
 };
 
-type ReviewSummary = {
+type GeneratedOutputSummary = {
+  id: string;
+  prompt_version_id: string | null;
   test_case_id: string;
+};
+
+type ReviewSummary = {
+  generated_output_id: string;
 };
 
 export type ProjectOverviewInput = {
   criteriaCount: number;
+  generatedOutputs: GeneratedOutputSummary[];
   promptVersions: PromptSummary[];
   reviews: ReviewSummary[];
   testCases: TestCaseSummary[];
@@ -31,6 +38,7 @@ export type ProjectOverviewState = {
   activePrompt: PromptSummary | null;
   completionPercentage: number;
   outputCount: number;
+  needsRunCount: number;
   progress: {
     action: ProjectOverviewAction;
     actionLabel: string;
@@ -63,26 +71,28 @@ export function formatRuntimeVariable(variable: string) {
 
 export function deriveProjectOverviewState({
   criteriaCount,
+  generatedOutputs,
   promptVersions,
   reviews,
   testCases
 }: ProjectOverviewInput): ProjectOverviewState {
   const activePrompt = promptVersions.find((prompt) => prompt.is_active) ?? null;
   const testCaseIds = new Set(testCases.map((testCase) => testCase.id));
+  const activeOutputs = activePrompt
+    ? generatedOutputs.filter((output) => output.prompt_version_id === activePrompt.id && testCaseIds.has(output.test_case_id))
+    : [];
+  const activeOutputById = new Map(activeOutputs.map((output) => [output.id, output]));
   const reviewedIds = new Set(
     reviews
-      .map((review) => review.test_case_id)
-      .filter((testCaseId) => testCaseIds.has(testCaseId))
+      .map((review) => activeOutputById.get(review.generated_output_id)?.test_case_id)
+      .filter((testCaseId): testCaseId is string => Boolean(testCaseId))
   );
-  const outputIds = new Set(
-    testCases
-      .filter((testCase) => Boolean(testCase.generated_ai_output?.trim()))
-      .map((testCase) => testCase.id)
-  );
+  const outputIds = new Set(activeOutputs.map((output) => output.test_case_id));
   const totalTestCases = testCases.length;
   const reviewedCount = Math.min(reviewedIds.size, totalTestCases);
   const remainingCount = Math.max(totalTestCases - reviewedCount, 0);
   const readyToReviewCount = [...outputIds].filter((testCaseId) => !reviewedIds.has(testCaseId)).length;
+  const needsRunCount = Math.max(totalTestCases - outputIds.size, 0);
   const completionPercentage = totalTestCases
     ? Math.min(100, Math.max(0, Math.round((reviewedCount / totalTestCases) * 100)))
     : 0;
@@ -165,7 +175,7 @@ export function deriveProjectOverviewState({
     recommendation = {
       action: "run-outputs",
       actionLabel: "Run new outputs",
-      description: "Generate AI responses for the current dataset so reviewers can evaluate them.",
+      description: `Generate AI responses for active Prompt v${activePrompt.version_number} so reviewers can evaluate them.`,
       title: "Run your first evaluation"
     };
   } else if (readyToReviewCount) {
@@ -197,6 +207,7 @@ export function deriveProjectOverviewState({
     activePrompt,
     completionPercentage,
     outputCount: outputIds.size,
+    needsRunCount,
     progress,
     readyToReviewCount,
     recommendation,

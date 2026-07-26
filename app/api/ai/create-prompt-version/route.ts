@@ -10,8 +10,10 @@ import { getNextPromptVersionNumber, getWorkspaceProject } from "@/lib/data";
 import { runStructuredOutput } from "@/lib/openai";
 import { promptProposalResponseSchema } from "@/lib/prompt-proposal-drafts";
 import { createClient } from "@/lib/supabase/server";
+import { revalidateProjectActivityPaths } from "@/lib/revalidation";
 import type {
   EvaluationCriterion,
+  GeneratedOutput,
   HumanReview,
   HumanReviewRating,
   PromptVersion,
@@ -20,9 +22,10 @@ import type {
 } from "@/lib/types";
 
 type PromptRow = Pick<PromptVersion, "id" | "version_number" | "system_prompt" | "variable_schema">;
-type TestCaseRow = Pick<TestCase, "id" | "user_input" | "case_type" | "variable_values" | "variable_usage" | "generated_ai_output">;
+type TestCaseRow = Pick<TestCase, "id" | "user_input" | "case_type" | "variable_values">;
+type GeneratedOutputRow = Pick<GeneratedOutput, "id" | "test_case_id" | "output_text" | "variable_usage" | "created_at">;
 type ReviewRatingRow = Pick<HumanReviewRating, "criterion_id" | "rating_label" | "rating_score">;
-type ReviewRow = Pick<HumanReview, "test_case_id" | "human_notes"> & {
+type ReviewRow = Pick<HumanReview, "generated_output_id" | "human_notes" | "reviewed_at"> & {
   human_review_ratings: ReviewRatingRow[] | null;
 };
 type FailedRatingLabel = Exclude<RatingLabel, "Good">;
@@ -40,7 +43,7 @@ type CompactFailedExample = {
   user_input: string;
   case_type: TestCase["case_type"];
   variable_context: CompactVariableContext;
-  ai_output: string | null;
+  ai_output: string;
   human_notes: string | null;
   failed_ratings: Array<{
     criterion_name: string;
@@ -60,17 +63,23 @@ export async function POST(request: Request) {
     const context = await getWorkspaceProject(supabase, workspace_slug, project_id);
     if (!context) return NextResponse.json({ error: "Project was not found in this workspace." }, { status: 404 });
 
-    const [{ data: prompt }, { data: report }, { data: criteria }, { data: reviews }, { data: testCases }] = await Promise.all([
-      supabase
-        .from("prompt_versions")
-        .select("id, version_number, system_prompt, variable_schema")
-        .eq("project_id", project_id)
-        .eq("is_active", true)
-        .maybeSingle(),
+    const promptResult = await supabase
+      .from("prompt_versions")
+      .select("id, version_number, system_prompt, variable_schema")
+      .eq("project_id", project_id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (promptResult.error) throw promptResult.error;
+    if (!promptResult.data) return NextResponse.json({ error: "An active prompt version is required before creating a Prompt Proposal." }, { status: 404 });
+    const currentPrompt = promptResult.data as PromptRow;
+
+    const [reportResult, criteriaResult, outputsResult] = await Promise.all([
       supabase
         .from("error_analysis_reports")
-        .select("id, summary")
+        .select("id, summary, created_at")
         .eq("project_id", project_id)
+        .eq("prompt_version_id", currentPrompt.id)
+        .eq("is_stale", false)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle(),
@@ -81,20 +90,53 @@ export async function POST(request: Request) {
         .order("sort_order")
         .order("id"),
       supabase
-        .from("human_reviews")
-        .select("test_case_id, human_notes, human_review_ratings(criterion_id, rating_label, rating_score)")
-        .eq("project_id", project_id),
-      supabase
-        .from("test_cases")
-        .select("id, user_input, case_type, variable_values, variable_usage, generated_ai_output")
+        .from("generated_outputs")
+        .select("id, test_case_id, output_text, variable_usage, created_at")
         .eq("project_id", project_id)
-        .eq("status", "reviewed")
+        .eq("prompt_version_id", currentPrompt.id)
     ]);
-    if (!prompt) return NextResponse.json({ error: "An active prompt version is required before creating Prompt vNext." }, { status: 404 });
-    if (!report) return NextResponse.json({ error: "Generate an Error Analysis report before creating Prompt vNext." }, { status: 404 });
+    if (reportResult.error) throw reportResult.error;
+    if (criteriaResult.error) throw criteriaResult.error;
+    if (outputsResult.error) throw outputsResult.error;
+    const report = reportResult.data;
+    if (!report) {
+      return NextResponse.json({ error: `Run Error Analysis for active Prompt v${currentPrompt.version_number} before creating a Prompt Proposal.` }, { status: 400 });
+    }
+    const generatedOutputs = (outputsResult.data || []) as GeneratedOutputRow[];
+    const generatedOutputIds = generatedOutputs.map((output) => output.id);
+    const testCaseIds = [...new Set(generatedOutputs.map((output) => output.test_case_id))];
+    const [reviewsResult, testCasesResult] = await Promise.all([
+      generatedOutputIds.length
+        ? supabase
+          .from("human_reviews")
+          .select("generated_output_id, human_notes, reviewed_at, human_review_ratings(criterion_id, rating_label, rating_score)")
+          .eq("project_id", project_id)
+          .in("generated_output_id", generatedOutputIds)
+        : Promise.resolve({ data: [], error: null }),
+      testCaseIds.length
+        ? supabase
+          .from("test_cases")
+          .select("id, user_input, case_type, variable_values")
+          .eq("project_id", project_id)
+          .in("id", testCaseIds)
+        : Promise.resolve({ data: [], error: null })
+    ]);
+    if (reviewsResult.error) throw reviewsResult.error;
+    if (testCasesResult.error) throw testCasesResult.error;
 
-    const currentPrompt = prompt as PromptRow;
-    const orderedCriteria = (criteria as CriterionRow[] | null) || [];
+    const orderedCriteria = (criteriaResult.data as CriterionRow[] | null) || [];
+    const reportCreatedAt = new Date(report.created_at).getTime();
+    const evidenceChanged = generatedOutputs.some((output) => new Date(output.created_at).getTime() > reportCreatedAt)
+      || ((reviewsResult.data as ReviewRow[] | null) || []).some((review) => new Date(review.reviewed_at).getTime() > reportCreatedAt);
+    if (evidenceChanged) {
+      const { error: staleReportError } = await supabase
+        .from("error_analysis_reports")
+        .update({ is_stale: true })
+        .eq("id", report.id)
+        .eq("project_id", project_id);
+      if (staleReportError) throw staleReportError;
+      return NextResponse.json({ error: `Run Error Analysis for active Prompt v${currentPrompt.version_number} before creating a Prompt Proposal.` }, { status: 400 });
+    }
     const compactEvaluationCriteria: CompactEvaluationCriterion[] = orderedCriteria.map((criterion) => ({
       name: criterion.name,
       description: criterion.description,
@@ -102,10 +144,13 @@ export async function POST(request: Request) {
       average_definition: criterion.average_definition,
       bad_definition: criterion.bad_definition
     }));
-    const reviewByCase = new Map(((reviews as ReviewRow[] | null) || []).map((review) => [review.test_case_id, review]));
+    const reviewByOutput = new Map(((reviewsResult.data as ReviewRow[] | null) || []).map((review) => [review.generated_output_id, review]));
+    const testCaseById = new Map(((testCasesResult.data as TestCaseRow[] | null) || []).map((testCase) => [testCase.id, testCase]));
     const configuredVariables: ConfiguredVariableContext[] = configuredVariablesFromSchema(currentPrompt.variable_schema);
-    const compactFailedExamples: CompactFailedExample[] = ((testCases as TestCaseRow[] | null) || []).flatMap((testCase) => {
-      const review = reviewByCase.get(testCase.id);
+    const compactFailedExamples: CompactFailedExample[] = generatedOutputs.flatMap((generatedOutput) => {
+      const review = reviewByOutput.get(generatedOutput.id);
+      const testCase = testCaseById.get(generatedOutput.test_case_id);
+      if (!testCase) return [];
       const ratings = review?.human_review_ratings || [];
       if (!review || !ratings.some((rating) => rating.rating_score < 3)) return [];
 
@@ -121,10 +166,10 @@ export async function POST(request: Request) {
         case_type: testCase.case_type,
         variable_context: compactVariableContext(
           currentPrompt.variable_schema,
-          testCase.variable_usage,
+          generatedOutput.variable_usage,
           testCase.variable_values
         ),
-        ai_output: testCase.generated_ai_output,
+        ai_output: generatedOutput.output_text,
         human_notes: review.human_notes,
         failed_ratings: orderedResolvedRatings.flatMap(({ criterion, rating }) => {
           if (!isFailedRating(rating)) return [];
@@ -189,9 +234,10 @@ Only use pattern IDs, test-case IDs, and criterion names present in the supplied
           source_report_snapshot: sourceReportSnapshot,
           proposal,
           current_proposed_prompt: proposal.improved_system_prompt,
-          failed_test_case_count: compactFailedExamples.length
+          failed_test_case_count: compactFailedExamples.length,
+          is_stale: false
         },
-        { onConflict: "project_id" }
+        { onConflict: "project_id,source_prompt_version_id" }
       )
       .select("id")
       .single();
@@ -217,8 +263,10 @@ Only use pattern IDs, test-case IDs, and criterion names present in the supplied
       source_report: sourceReportSnapshot,
       failed_test_case_count: compactFailedExamples.length,
       proposal,
-      current_proposed_prompt: proposal.improved_system_prompt
+      current_proposed_prompt: proposal.improved_system_prompt,
+      is_stale: false
     });
+    revalidateProjectActivityPaths(workspace_slug, project_id, "/reports");
     return NextResponse.json(response);
   } catch (error) {
     console.error("Prompt vNext generation failed", error);

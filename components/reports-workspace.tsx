@@ -14,7 +14,7 @@ import {
   type WorkflowStepState
 } from "@/lib/error-analysis-workflow";
 import { promptProposalResponseSchema } from "@/lib/prompt-proposal-drafts";
-import type { ErrorAnalysisReport, PromptProposalResponse, SavedPromptVersion } from "@/lib/types";
+import type { ErrorAnalysisReport, PromptProposalResponse, PromptVersion, SavedPromptVersion } from "@/lib/types";
 
 type InitialDraftError = {
   draftId: string | null;
@@ -26,6 +26,8 @@ export function ReportsWorkspace({
   workspaceSlug,
   projectId,
   reports,
+  activePrompt,
+  promptVersions,
   initialDraft,
   initialDraftError,
   initialSavedVersion
@@ -33,6 +35,8 @@ export function ReportsWorkspace({
   workspaceSlug: string;
   projectId: string;
   reports: ErrorAnalysisReport[];
+  activePrompt: Pick<PromptVersion, "id" | "version_number" | "is_active"> | null;
+  promptVersions: Array<Pick<PromptVersion, "id" | "version_number" | "is_active">>;
   initialDraft: PromptProposalResponse | null;
   initialDraftError: InitialDraftError | null;
   initialSavedVersion: SavedPromptVersion | null;
@@ -188,19 +192,22 @@ export function ReportsWorkspace({
     });
   }
 
-  const latest = reports[0];
+  const promptVersionById = new Map(promptVersions.map((prompt) => [prompt.id, prompt]));
+  const latest = activePrompt
+    ? reports.find((report) => report.prompt_version_id === activePrompt.id && !report.is_stale)
+    : undefined;
   const invalidDraftPendingResolution = draftLoadError?.kind === "invalid";
   const proposalWorkspaceActive = proposalPending || Boolean(draft) || invalidDraftPendingResolution;
   const workflowState = resolveErrorAnalysisWorkflow({
     hasReport: Boolean(latest),
     analysisPending,
     proposalPending,
-    hasDraft: Boolean(draft),
+    hasDraft: Boolean(draft && !draft.is_stale),
     invalidDraftPendingResolution,
     savePending,
     hasSavedVersion: Boolean(savedVersion)
   });
-  const showPromptProposalAction = Boolean(latest)
+  const showPromptProposalAction = Boolean(activePrompt && latest)
     && !analysisPending
     && !proposalWorkspaceActive
     && !draftLoadError
@@ -233,6 +240,12 @@ export function ReportsWorkspace({
       <div className={`space-y-6 ${showPromptProposalAction ? "pb-48 sm:pb-32" : ""}`}>
         <ErrorAnalysisProgress state={workflowState} />
 
+        {!activePrompt ? (
+          <Card className="border-guard-primaryLine bg-guard-primarySoft/50">
+            <EmptyState title="Activate a Prompt Version">Choose an active Prompt Version before running Error Analysis or creating a Prompt Proposal.</EmptyState>
+          </Card>
+        ) : null}
+
         {analysisError ? <p role="alert" className="rounded-md border border-guard-red/30 bg-guard-red/10 p-3 text-sm text-guard-red">{analysisError}</p> : null}
 
         {savedVersion && !analysisPending ? (
@@ -247,7 +260,7 @@ export function ReportsWorkspace({
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-guard-ink">Error Analysis</h2>
-                <p className="mt-2 text-sm text-guard-muted">GPT-5 summarizes reviewed failed or average test cases only.</p>
+                <p className="mt-2 text-sm text-guard-muted">{activePrompt ? `GPT-5 summarizes reviewed failed or average results for Prompt v${activePrompt.version_number} only.` : "Activate a Prompt Version to begin analysis."}</p>
               </div>
               <button
                 type="button"
@@ -255,7 +268,7 @@ export function ReportsWorkspace({
                   if (latest) requestNewAnalysis(event.currentTarget);
                   else summarize();
                 }}
-                disabled={analysisPending}
+                disabled={analysisPending || !activePrompt}
                 className={latest
                   ? "focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-guard-lineStrong bg-white px-4 py-2 text-sm font-semibold text-guard-primaryHover hover:bg-guard-primarySoft disabled:cursor-not-allowed disabled:opacity-50"
                   : "focus-ring shrink-0 rounded-lg bg-guard-primary px-4 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:cursor-not-allowed disabled:bg-slate-300"}
@@ -276,7 +289,7 @@ export function ReportsWorkspace({
                 ? <AnalysisGenerationState />
                 : latest
                   ? <ReportBlock report={latest} />
-                  : <EmptyState title="No reports yet">Run error analysis after completing human reviews.</EmptyState>}
+                  : <EmptyState title={activePrompt ? `No current report for Prompt v${activePrompt.version_number}` : "No active Prompt Version"}>{activePrompt ? "Run error analysis after completing human reviews for this Prompt Version." : "Activate a Prompt Version to begin."}</EmptyState>}
             </div>
           </Card>
         ) : (
@@ -327,22 +340,32 @@ export function ReportsWorkspace({
             {proposalError ? <p role="alert" className="rounded-md border border-guard-red/30 bg-guard-red/10 p-3 text-sm text-guard-red">{proposalError}</p> : null}
             {proposalPending ? <ProposalGenerationState /> : null}
             {draft ? (
-              <PromptVNextDiffWorkspace
-                data={draft}
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                onSavingChange={setSavePending}
-                onProposalSaved={(newSavedVersion) => {
-                  setAnalysisExpanded(false);
-                  setDraft(null);
-                  setSavedVersion(newSavedVersion);
-                  requestAnimationFrame(() => completionHeadingRef.current?.focus());
-                }}
-                onProposalRemoved={() => {
-                  setAnalysisExpanded(false);
-                  setDraft(null);
-                }}
-              />
+              <>
+                {draft.is_stale ? (
+                  <Card className="border-amber-200 bg-guard-amberSoft/50">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-sm leading-6 text-guard-amber">{latest ? "A current Error Analysis is available. Create a fresh proposal to replace this stale draft." : "Evaluation evidence changed for this Prompt Version. Run Error Analysis before creating a new proposal."}</p>
+                      <button type="button" onClick={latest ? createPrompt : summarize} disabled={analysisPending || proposalPending || !activePrompt} className="focus-ring shrink-0 rounded-lg bg-guard-primary px-4 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:bg-slate-300">{latest ? "Create Fresh Proposal" : "Run Error Analysis"}</button>
+                    </div>
+                  </Card>
+                ) : null}
+                <PromptVNextDiffWorkspace
+                  data={draft}
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                  onSavingChange={setSavePending}
+                  onProposalSaved={(newSavedVersion) => {
+                    setAnalysisExpanded(false);
+                    setDraft(null);
+                    setSavedVersion(newSavedVersion);
+                    requestAnimationFrame(() => completionHeadingRef.current?.focus());
+                  }}
+                  onProposalRemoved={() => {
+                    setAnalysisExpanded(false);
+                    setDraft(null);
+                  }}
+                />
+              </>
             ) : null}
           </>
         )}
@@ -373,21 +396,30 @@ export function ReportsWorkspace({
         <Card>
           <h2 ref={historyHeadingRef} tabIndex={-1} className="text-lg font-semibold text-guard-ink">Previous reports</h2>
           <div className="mt-4 space-y-4">
-            {reports.length ? reports.map((report) => (
-              <ReportBlock
-                key={report.id}
-                report={report}
-                compact
-                actions={(
-                  <ReportActions
-                    open={openMenuReportId === report.id}
-                    onToggle={() => setOpenMenuReportId((current) => current === report.id ? null : report.id)}
-                    onClose={() => setOpenMenuReportId(null)}
-                    onDelete={(opener) => requestDelete(report, opener)}
+            {reports.length ? reports.map((report) => {
+              const sourcePrompt = report.prompt_version_id ? promptVersionById.get(report.prompt_version_id) : null;
+              return (
+                <div key={report.id} className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-guard-muted">
+                    <Badge tone="primary">{sourcePrompt ? `Prompt v${sourcePrompt.version_number}` : report.prompt_version_id ? "Prompt unknown" : "Legacy report"}</Badge>
+                    <Badge tone={report.is_stale ? "average" : "good"}>{report.is_stale ? "Stale" : "Current"}</Badge>
+                    <span>{new Date(report.created_at).toLocaleString()}</span>
+                  </div>
+                  <ReportBlock
+                    report={report}
+                    compact
+                    actions={(
+                      <ReportActions
+                        open={openMenuReportId === report.id}
+                        onToggle={() => setOpenMenuReportId((current) => current === report.id ? null : report.id)}
+                        onClose={() => setOpenMenuReportId(null)}
+                        onDelete={(opener) => requestDelete(report, opener)}
+                      />
+                    )}
                   />
-                )}
-              />
-            )) : <EmptyState title="No report history">Reports will appear here after generation.</EmptyState>}
+                </div>
+              );
+            }) : <EmptyState title="No report history">Reports will appear here after generation.</EmptyState>}
           </div>
         </Card>
       </div>
