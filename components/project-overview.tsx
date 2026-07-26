@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -36,29 +37,16 @@ function ProjectOverviewIllustration() {
   return (
     <div
       aria-hidden="true"
-      className="relative hidden h-28 w-72 shrink-0 items-center justify-center xl:flex"
+      className="pointer-events-none relative hidden h-28 w-72 shrink-0 xl:block"
     >
-      <Sparkles className="absolute left-2 top-8 h-5 w-5 text-guard-primary/60" />
-      <Sparkles className="absolute right-6 top-2 h-4 w-4 text-guard-primary" />
-      <div className="absolute inset-x-8 bottom-2 h-7 rounded-full bg-guard-primarySoft/70 blur-xl" />
-      <div className="relative mr-3 flex h-20 w-20 -rotate-2 items-center justify-center rounded-xl border border-guard-primaryLine bg-white text-guard-primary shadow-card">
-        <BarChart3 className="h-9 w-9" />
-      </div>
-      <div className="relative flex h-24 w-20 rotate-2 flex-col gap-2 rounded-xl border border-guard-primaryLine bg-white p-3 shadow-card">
-        <span className="h-1.5 w-9 rounded-full bg-guard-primary" />
-        <span className="mt-1 flex items-center gap-1.5">
-          <CheckCircle2 className="h-3.5 w-3.5 text-guard-primary" />
-          <span className="h-1.5 flex-1 rounded-full bg-guard-primarySoft" />
-        </span>
-        <span className="flex items-center gap-1.5">
-          <CheckCircle2 className="h-3.5 w-3.5 text-guard-primary" />
-          <span className="h-1.5 flex-1 rounded-full bg-guard-primarySoft" />
-        </span>
-        <span className="flex items-center gap-1.5">
-          <CheckCircle2 className="h-3.5 w-3.5 text-guard-primary" />
-          <span className="h-1.5 flex-1 rounded-full bg-guard-primarySoft" />
-        </span>
-      </div>
+      <Image
+        src="/images/project-overview-hero.webp"
+        alt=""
+        width={1071}
+        height={436}
+        priority
+        className="h-full w-full object-contain drop-shadow-[0_16px_20px_rgba(109,61,245,0.14)]"
+      />
     </div>
   );
 }
