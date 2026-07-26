@@ -23,6 +23,7 @@ export const promptProposalDraftRowSchema = z.object({
   proposal: promptVNextSchema,
   current_proposed_prompt: z.string().trim().min(1),
   failed_test_case_count: z.number().int().nonnegative(),
+  is_stale: z.boolean(),
   created_at: z.string(),
   updated_at: z.string()
 }).strict();
@@ -34,7 +35,8 @@ export const promptProposalResponseSchema = z.object({
   source_report: sourceReportSnapshotSchema,
   failed_test_case_count: z.number().int().nonnegative(),
   proposal: promptVNextSchema,
-  current_proposed_prompt: z.string().trim().min(1)
+  current_proposed_prompt: z.string().trim().min(1),
+  is_stale: z.boolean()
 }).strict();
 
 export function toPromptProposalResponse(
@@ -49,6 +51,7 @@ export function toPromptProposalResponse(
     source_report: row.source_report_snapshot,
     failed_test_case_count: row.failed_test_case_count,
     proposal: row.proposal,
-    current_proposed_prompt: row.current_proposed_prompt
+    current_proposed_prompt: row.current_proposed_prompt,
+    is_stale: row.is_stale
   });
 }

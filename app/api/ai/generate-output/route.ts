@@ -63,41 +63,34 @@ export async function POST(request: Request) {
     const results = [];
     for (const { testCase, systemPrompt, variableUsage } of compiledCases) {
       const output = await generateProductOutput({ systemPrompt, userInput: testCase.user_input, model: selectedModel });
-      const { error: outputError } = await supabase.from("generated_outputs").insert({
-        project_id,
-        eval_run_id: run.id,
-        test_case_id: testCase.id,
-        prompt_version_id: promptId,
-        model_used: selectedModel,
-        output_text: output,
-        variable_usage: variableUsage
+      const { data: generatedOutputId, error: outputError } = await supabase.rpc("replace_latest_generated_output", {
+        p_project_id: project_id,
+        p_eval_run_id: run.id,
+        p_test_case_id: testCase.id,
+        p_prompt_version_id: promptId,
+        p_model_used: selectedModel,
+        p_output_text: output,
+        p_variable_usage: variableUsage
       });
       if (outputError) throw outputError;
 
+      // Compatibility mirror only. Version-specific reads use generated_outputs.
       const { error: testCaseError } = await supabase
         .from("test_cases")
-        .update({ generated_ai_output: output, prompt_version_id: promptId, model_used: selectedModel, variable_usage: variableUsage })
+        .update({
+          generated_ai_output: output,
+          prompt_version_id: promptId,
+          model_used: selectedModel,
+          variable_usage: variableUsage,
+          status: "generated"
+        })
         .eq("id", testCase.id)
         .eq("project_id", project_id);
       if (testCaseError) throw testCaseError;
-
-      const { error: reviewError } = await supabase
-        .from("human_reviews")
-        .delete()
-        .eq("test_case_id", testCase.id)
-        .eq("project_id", project_id);
-      if (reviewError) throw reviewError;
-
-      const { error: statusError } = await supabase
-        .from("test_cases")
-        .update({ status: "generated" })
-        .eq("id", testCase.id)
-        .eq("project_id", project_id);
-      if (statusError) throw statusError;
-      results.push({ id: testCase.id, output });
+      results.push({ id: testCase.id, output, generated_output_id: generatedOutputId });
     }
 
-    revalidateProjectActivityPaths(workspace_slug, project_id, "/dataset");
+    revalidateProjectActivityPaths(workspace_slug, project_id, "/dataset", "/reports");
     return NextResponse.json({ run_id: run.id, results });
   } catch (error) {
     const status = error instanceof PromptVariableError ? 400 : 500;

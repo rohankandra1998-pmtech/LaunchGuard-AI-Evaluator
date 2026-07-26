@@ -33,28 +33,36 @@ import { TextVariableTextArea, textVariableSpansFullWidth } from "@/components/t
 import { VariableValuesReview } from "@/components/variable-values-review";
 import { cn } from "@/lib/utils";
 import { normalizeTestCaseInput, type PreparedGeneratedSuggestion } from "@/lib/test-cases";
+import {
+  buildGeneratedOutputMap,
+  buildReviewByGeneratedOutputMap,
+  derivePromptEvaluationStatus
+} from "@/lib/prompt-evaluation-state";
 import type {
   EvaluationCriterion,
+  GeneratedOutput,
   HumanReview,
   HumanReviewRating,
   Project,
   PromptVariable,
+  PromptEvaluationStatus,
   PromptVersion,
   RatingLabel,
   TestCase,
-  TestCaseStatus
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const CASE_TYPES = ["normal", "edge", "ambiguous", "missing_context", "adversarial", "tone_sensitive"] as const;
-const statusLabels: Record<TestCaseStatus, string> = {
+const statusLabels: Record<PromptEvaluationStatus, string> = {
   draft: "Draft",
+  needs_run: "Needs Run",
   generated: "Ready to Review",
   reviewed: "Reviewed"
 };
-const statusTones = { draft: "neutral", generated: "average", reviewed: "good" } as const;
-const statusDotStyles: Record<TestCaseStatus, string> = {
+const statusTones = { draft: "neutral", needs_run: "primary", generated: "average", reviewed: "good" } as const;
+const statusDotStyles: Record<PromptEvaluationStatus, string> = {
   draft: "bg-slate-400",
+  needs_run: "bg-guard-primary",
   generated: "bg-guard-amber",
   reviewed: "bg-guard-green"
 };
@@ -131,34 +139,67 @@ export function DatasetWorkspace({
   promptVersions,
   criteria,
   testCases,
+  generatedOutputs,
   reviews,
   ratings,
-  supportedModels
+  supportedModels,
+  initialAction
 }: {
   workspaceSlug: string;
   project: Project;
   promptVersions: PromptVersion[];
   criteria: EvaluationCriterion[];
   testCases: TestCase[];
+  generatedOutputs: GeneratedOutput[];
   reviews: HumanReview[];
   ratings: HumanReviewRating[];
   supportedModels: string[];
+  initialAction?: "add-test-case" | "run-outputs" | "review";
 }) {
   const router = useRouter();
   const activePrompt = promptVersions.find((prompt) => prompt.is_active) || promptVersions[0];
-  const initialCase = testCases.find((testCase) => testCase.status === "generated") || testCases[0];
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const initialPromptVersionId = activePrompt?.id || "";
+  const generatedOutputsByKey = useMemo(() => buildGeneratedOutputMap(generatedOutputs), [generatedOutputs]);
+  const reviewsByGeneratedOutputId = useMemo(() => buildReviewByGeneratedOutputMap(reviews), [reviews]);
+  const outputCaseIds = useMemo(() => new Set(
+    generatedOutputs
+      .filter((output) => Boolean(output.prompt_version_id))
+      .map((output) => output.test_case_id)
+  ), [generatedOutputs]);
+  const initialStatusFor = (testCase: TestCase) => derivePromptEvaluationStatus({
+    testCase,
+    selectedPromptVersionId: initialPromptVersionId,
+    generatedOutputsByKey,
+    reviewsByGeneratedOutputId,
+    hasAnyOutput: outputCaseIds.has(testCase.id)
+  });
+  const initialCase = testCases.find((testCase) => initialStatusFor(testCase) === "generated") || testCases[0];
+  const initialRunnableIds = initialAction === "run-outputs"
+    ? testCases.filter((testCase) => ["draft", "needs_run"].includes(initialStatusFor(testCase))).map((testCase) => testCase.id)
+    : [];
+  const initialReviewStatus: PromptEvaluationStatus | "all" = testCases.some((testCase) => initialStatusFor(testCase) === "generated")
+    ? "generated"
+    : testCases.some((testCase) => initialStatusFor(testCase) === "reviewed")
+      ? "reviewed"
+      : "all";
+  const [selectedIds, setSelectedIds] = useState<string[]>(initialRunnableIds);
   const [selectedCaseId, setSelectedCaseId] = useState(initialCase?.id || "");
   const [variableValuesOpen, setVariableValuesOpen] = useState(false);
   const [queueExpanded, setQueueExpanded] = useState(false);
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState<PromptEvaluationStatus | "all">(
+    initialAction === "review"
+      ? initialReviewStatus
+      : "all"
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [promptVersionId, setPromptVersionId] = useState(activePrompt?.id || "");
-  const [model, setModel] = useState(supportedModels[0] || activePrompt?.model_used || "");
+  const [promptVersionId, setPromptVersionId] = useState(initialPromptVersionId);
+  const [model, setModel] = useState(activePrompt?.model_used || supportedModels[0] || "");
   const [busy, setBusy] = useState<"run" | "starter" | "save-starter" | "save-case" | "delete" | null>(null);
   const [toast, setToast] = useState<Toast>(null);
-  const [caseDialog, setCaseDialog] = useState<{ mode: "add" | "edit"; testCase: TestCase | null } | null>(null);
+  const [caseDialog, setCaseDialog] = useState<{ mode: "add" | "edit"; testCase: TestCase | null } | null>(
+    initialAction === "add-test-case" ? { mode: "add", testCase: null } : null
+  );
   const [deleteDialog, setDeleteDialog] = useState<TestCase | null>(null);
   const [generatedSuggestions, setGeneratedSuggestions] = useState<StarterSuggestion[]>([]);
   const [starterPromptVersionId, setStarterPromptVersionId] = useState("");
@@ -168,6 +209,17 @@ export function DatasetWorkspace({
   const [starterElapsedSeconds, setStarterElapsedSeconds] = useState(0);
   const starterAttemptRef = useRef(0);
   const starterRequestRef = useRef<{ id: number; controller: AbortController } | null>(null);
+
+  const statusByTestCaseId = useMemo(() => new Map(testCases.map((testCase) => [
+    testCase.id,
+    derivePromptEvaluationStatus({
+      testCase,
+      selectedPromptVersionId: promptVersionId,
+      generatedOutputsByKey,
+      reviewsByGeneratedOutputId,
+      hasAnyOutput: outputCaseIds.has(testCase.id)
+    })
+  ])), [generatedOutputsByKey, outputCaseIds, promptVersionId, reviewsByGeneratedOutputId, testCases]);
 
   const handleVariableValuesOpenChange = useCallback((open: boolean) => {
     setVariableValuesOpen(open);
@@ -183,11 +235,11 @@ export function DatasetWorkspace({
   const visibleCases = useMemo(() => {
     const query = search.trim().toLowerCase();
     return testCases.filter((testCase) => {
-      const matchesStatus = status === "all" || testCase.status === status;
+      const matchesStatus = status === "all" || statusByTestCaseId.get(testCase.id) === status;
       const matchesSearch = !query || testCase.user_input.toLowerCase().includes(query);
       return matchesStatus && matchesSearch;
     });
-  }, [search, status, testCases]);
+  }, [search, status, statusByTestCaseId, testCases]);
 
   const pageCount = Math.max(1, Math.ceil(visibleCases.length / PAGE_SIZE));
   const pageCases = visibleCases.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -222,9 +274,9 @@ export function DatasetWorkspace({
 
   useEffect(() => {
     if (selectedCaseId && visibleCases.some((testCase) => testCase.id === selectedCaseId)) return;
-    const fallback = visibleCases.find((testCase) => testCase.status === "generated") || visibleCases[0];
+    const fallback = visibleCases.find((testCase) => statusByTestCaseId.get(testCase.id) === "generated") || visibleCases[0];
     selectCase(fallback?.id || "");
-  }, [selectedCaseId, visibleCases]);
+  }, [selectedCaseId, statusByTestCaseId, visibleCases]);
 
   useEffect(() => {
     setVariableValuesOpen(false);
@@ -256,7 +308,7 @@ export function DatasetWorkspace({
   }, []);
 
   function changeStatus(nextStatus: string) {
-    setStatus(nextStatus);
+    setStatus(nextStatus as PromptEvaluationStatus | "all");
     setPage(1);
   }
 
@@ -414,8 +466,10 @@ export function DatasetWorkspace({
     }
   }
 
-  const reviewedCount = testCases.filter((testCase) => testCase.status === "reviewed").length;
-  const readyCount = testCases.filter((testCase) => testCase.status === "generated").length;
+  const reviewedCount = testCases.filter((testCase) => statusByTestCaseId.get(testCase.id) === "reviewed").length;
+  const readyCount = testCases.filter((testCase) => statusByTestCaseId.get(testCase.id) === "generated").length;
+  const needsRunCount = testCases.filter((testCase) => statusByTestCaseId.get(testCase.id) === "needs_run").length;
+  const draftCount = testCases.filter((testCase) => statusByTestCaseId.get(testCase.id) === "draft").length;
 
   return (
     <div className="pb-8">
@@ -429,14 +483,18 @@ export function DatasetWorkspace({
             <span className="mb-1 block text-xs font-medium text-guard-muted">Status</span>
             <Select aria-label="Filter test cases by status" value={status} onChange={(event) => changeStatus(event.target.value)}>
               <option value="all">All ({testCases.length})</option>
-              <option value="draft">Draft</option>
-              <option value="generated">Ready to Review</option>
-              <option value="reviewed">Reviewed</option>
+              <option value="draft">Draft ({draftCount})</option>
+              <option value="needs_run">Needs Run ({needsRunCount})</option>
+              <option value="generated">Ready to Review ({readyCount})</option>
+              <option value="reviewed">Reviewed ({reviewedCount})</option>
             </Select>
           </div>
           <div className="min-w-44">
             <span className="mb-1 block text-xs font-medium text-guard-muted">Prompt Version</span>
-            <Select aria-label="Prompt version" value={promptVersionId} onChange={(event) => setPromptVersionId(event.target.value)}>
+            <Select aria-label="Prompt version" value={promptVersionId} onChange={(event) => {
+              setPromptVersionId(event.target.value);
+              setPage(1);
+            }}>
               {promptVersions.map((prompt) => <option key={prompt.id} value={prompt.id}>v{prompt.version_number}{prompt.is_active ? " (Active)" : ""}</option>)}
             </Select>
           </div>
@@ -478,14 +536,15 @@ export function DatasetWorkspace({
               <div>
                 {pageCases.map((testCase, index) => {
                   const active = selectedCase?.id === testCase.id;
-                  const statusLabel = statusLabels[testCase.status];
+                  const evaluationStatus = statusByTestCaseId.get(testCase.id) || "draft";
+                  const statusLabel = statusLabels[evaluationStatus];
                   return (
                     <div key={testCase.id} className={cn("border-b border-l-2 border-guard-line px-2 py-2.5 transition", active ? "border-l-guard-primary bg-guard-primarySoft" : "border-l-transparent bg-white hover:bg-guard-surfaceMuted/70")}>
                       <div className="flex items-center gap-2">
                         <input aria-label={`Select ${compactCaseId(testCase.id)} to run`} type="checkbox" checked={selectedIds.includes(testCase.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, testCase.id] : current.filter((id) => id !== testCase.id))} className="h-4 w-4 shrink-0 rounded border-guard-lineStrong accent-guard-primary" />
                         <button type="button" aria-current={active ? "true" : undefined} aria-label={`Review test case ${(page - 1) * PAGE_SIZE + index + 1}: ${testCase.user_input}. Status: ${statusLabel}`} title={`${testCase.user_input} — ${statusLabel}`} onClick={() => selectCase(testCase.id)} className="focus-ring min-w-0 flex-1 rounded-md text-left">
                           <span className="block text-sm font-semibold text-guard-ink">{(page - 1) * PAGE_SIZE + index + 1}</span>
-                          <span className="mt-0.5 flex items-center gap-1 text-[10px] leading-4 text-guard-muted"><span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", statusDotStyles[testCase.status])} />{testCase.status === "generated" ? "Ready" : statusLabel}</span>
+                          <span className="mt-0.5 flex items-center gap-1 text-[10px] leading-4 text-guard-muted"><span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", statusDotStyles[evaluationStatus])} />{evaluationStatus === "generated" ? "Ready" : statusLabel}</span>
                         </button>
                       </div>
                     </div>
@@ -513,7 +572,7 @@ export function DatasetWorkspace({
                 {variableValuesOpen && queueExpanded ? <button type="button" aria-label="Minimize test case queue" title="Minimize test case queue" onClick={() => setQueueExpanded(false)} className="focus-ring hidden rounded-md p-1.5 text-guard-muted transition hover:bg-guard-primarySoft hover:text-guard-primary 2xl:inline-flex"><PanelLeftClose aria-hidden="true" className="h-4 w-4" /></button> : null}
               </div>
             </div>
-            <p className="mt-2 text-xs text-guard-muted"><span className="font-semibold text-guard-amber">{readyCount}</span> ready · <span className="font-semibold text-guard-green">{reviewedCount}</span> reviewed</p>
+            <p className="mt-2 text-xs text-guard-muted"><span className="font-semibold text-guard-primary">{needsRunCount}</span> needs run · <span className="font-semibold text-guard-amber">{readyCount}</span> ready · <span className="font-semibold text-guard-green">{reviewedCount}</span> reviewed</p>
             <div className="relative mt-4">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-guard-muted" />
               <TextInput aria-label="Search test cases" value={search} onChange={(event) => changeSearch(event.target.value)} placeholder="Search test cases..." className="pl-9" />
@@ -536,7 +595,9 @@ export function DatasetWorkspace({
 
           {pageCases.length ? (
             <div>
-              {pageCases.map((testCase) => (
+              {pageCases.map((testCase) => {
+                const evaluationStatus = statusByTestCaseId.get(testCase.id) || "draft";
+                return (
                 <div key={testCase.id} className={cn("grid grid-cols-[1.4rem_minmax(0,1fr)_auto_4.5rem] items-center gap-2 border-b border-guard-line px-4 py-3 transition", selectedCase?.id === testCase.id ? "bg-guard-primarySoft" : "bg-white hover:bg-guard-surfaceMuted/70")}>
                   <input
                     aria-label={`Select ${compactCaseId(testCase.id)} to run`}
@@ -549,13 +610,14 @@ export function DatasetWorkspace({
                     <span className="line-clamp-2 text-sm leading-5 text-guard-ink">{testCase.user_input}</span>
                     <span className="mt-1 block text-[11px] text-guard-muted">{compactCaseId(testCase.id)} · {caseTypeLabel(testCase.case_type)}</span>
                   </button>
-                  <Badge tone={statusTones[testCase.status]}>{statusLabels[testCase.status]}</Badge>
+                  <Badge tone={statusTones[evaluationStatus]}>{statusLabels[evaluationStatus]}</Badge>
                   <div className="flex justify-end gap-1">
                     <button type="button" onClick={() => setCaseDialog({ mode: "edit", testCase })} aria-label={`Edit ${compactCaseId(testCase.id)}`} className="focus-ring rounded-md p-2 text-guard-muted transition hover:bg-white hover:text-guard-primary"><Pencil className="h-3.5 w-3.5" /></button>
                     <button type="button" onClick={() => setDeleteDialog(testCase)} aria-label={`Delete ${compactCaseId(testCase.id)}`} className="focus-ring rounded-md p-2 text-guard-muted transition hover:bg-guard-redSoft hover:text-guard-red"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="p-5"><EmptyState title={testCases.length ? "No matching test cases" : "No test cases yet"}>{testCases.length ? "Adjust the status filter or search query." : "Add a test case manually or generate a starter set."}</EmptyState></div>
@@ -577,14 +639,16 @@ export function DatasetWorkspace({
           projectId={project.id}
           selected={selectedCase}
           criteria={criteria}
+          generatedOutputs={generatedOutputs}
           reviews={reviews}
           ratings={ratings}
           promptVersions={promptVersions}
+          selectedPromptVersionId={promptVersionId}
           busy={busy}
           onVariableValuesOpenChange={handleVariableValuesOpenChange}
           onRun={(id) => runCases([id])}
           onSaved={() => {
-            setToast({ tone: "success", message: selectedCase?.status === "reviewed" ? "Review updated." : "Case marked as reviewed." });
+            setToast({ tone: "success", message: selectedCase && statusByTestCaseId.get(selectedCase.id) === "reviewed" ? "Review updated." : "Case marked as reviewed." });
             router.refresh();
           }}
           onError={(message) => setToast({ tone: "error", message })}
@@ -702,9 +766,11 @@ function ReviewPanel({
   projectId,
   selected,
   criteria,
+  generatedOutputs,
   reviews,
   ratings,
   promptVersions,
+  selectedPromptVersionId,
   busy,
   onRun,
   onVariableValuesOpenChange,
@@ -717,9 +783,11 @@ function ReviewPanel({
   projectId: string;
   selected: TestCase | null;
   criteria: EvaluationCriterion[];
+  generatedOutputs: GeneratedOutput[];
   reviews: HumanReview[];
   ratings: HumanReviewRating[];
   promptVersions: PromptVersion[];
+  selectedPromptVersionId: string;
   busy: string | null;
   onRun: (id: string) => void;
   onVariableValuesOpenChange: (open: boolean) => void;
@@ -732,10 +800,21 @@ function ReviewPanel({
     return <section aria-labelledby="review-title" className="rounded-xl border border-guard-line bg-white p-5 shadow-card"><h2 id="review-title" className="font-semibold text-guard-ink">Review Panel</h2><div className="mt-5"><EmptyState title="No test case selected">Choose a visible test case from the queue to inspect and review it.</EmptyState></div></section>;
   }
 
-  const review = reviews.find((candidate) => candidate.test_case_id === selected.id);
+  const generatedOutput = generatedOutputs.find((candidate) =>
+    candidate.test_case_id === selected.id
+    && candidate.prompt_version_id === selectedPromptVersionId
+  );
+  const review = reviews.find((candidate) => candidate.generated_output_id === generatedOutput?.id);
   const reviewRatings = ratings.filter((rating) => rating.review_id === review?.id);
-  const prompt = promptVersions.find((candidate) => candidate.id === selected.prompt_version_id);
-  const hasOutput = Boolean(selected.generated_ai_output) && selected.status !== "draft";
+  const prompt = promptVersions.find((candidate) => candidate.id === selectedPromptVersionId);
+  const hasOutput = Boolean(generatedOutput);
+  const hasAnyOutput = generatedOutputs.some((candidate) =>
+    candidate.test_case_id === selected.id
+    && Boolean(candidate.prompt_version_id)
+  );
+  const evaluationStatus: PromptEvaluationStatus = generatedOutput
+    ? review ? "reviewed" : "generated"
+    : hasAnyOutput ? "needs_run" : "draft";
 
   return (
     <section aria-labelledby="review-title" className="overflow-hidden rounded-xl border border-guard-line bg-white shadow-card">
@@ -758,29 +837,31 @@ function ReviewPanel({
           testCaseId={selected.id}
           variableValues={selected.variable_values || {}}
           variableSchema={prompt?.variable_schema || []}
-          hasGeneratedOutput={Boolean(selected.generated_ai_output) && Boolean(selected.prompt_version_id)}
+          variableUsage={generatedOutput?.variable_usage}
+          hasGeneratedOutput={hasOutput}
           onOpenChange={onVariableValuesOpenChange}
         />
 
         {hasOutput ? (
           <div>
-            <div className="mb-2 flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-guard-ink">AI Output</h3><Badge tone="neutral">{selected.model_used || "Model unknown"}</Badge><Badge tone="primary">{prompt ? `v${prompt.version_number}` : "Prompt unknown"}</Badge><span className="text-xs font-medium text-guard-green">{selected.status === "reviewed" ? "Reviewed" : "Output ready"}</span></div>
+            <div className="mb-2 flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-guard-ink">AI Output</h3><Badge tone="neutral">{generatedOutput?.model_used || "Model unknown"}</Badge><Badge tone="primary">{prompt ? `v${prompt.version_number}` : "Prompt unknown"}</Badge><span className="text-xs font-medium text-guard-green">{evaluationStatus === "reviewed" ? "Reviewed" : "Output ready"}</span></div>
             <div className="relative whitespace-pre-wrap rounded-xl border border-green-100 bg-green-50/60 px-4 py-4 pr-16 text-sm leading-7 text-guard-ink">
-              <CopyButton text={selected.generated_ai_output || ""} contextLabel="AI output" iconOnly tone="green" className="absolute right-3 top-3" />
-              {selected.generated_ai_output}
+              <CopyButton text={generatedOutput?.output_text || ""} contextLabel="AI output" iconOnly tone="green" className="absolute right-3 top-3" />
+              {generatedOutput?.output_text}
             </div>
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-guard-primaryLine bg-guard-surfaceMuted p-7 text-center">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-guard-primary shadow-card"><Database className="h-5 w-5" /></div>
-            <h3 className="mt-3 font-semibold text-guard-ink">No output yet</h3><p className="mt-1 text-sm text-guard-muted">Run this case to generate an output before reviewing.</p>
-            <button type="button" onClick={() => onRun(selected.id)} disabled={busy !== null} className="focus-ring mt-4 inline-flex items-center gap-2 rounded-lg bg-guard-primary px-4 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:bg-slate-300">{busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Run this case</button>
+            <h3 className="mt-3 font-semibold text-guard-ink">{evaluationStatus === "needs_run" && prompt ? `No result exists for Prompt v${prompt.version_number}.` : "This case has never been run."}</h3>
+            <p className="mt-1 text-sm text-guard-muted">{prompt ? `Run with Prompt v${prompt.version_number}.` : "Activate a Prompt Version before running this case."}</p>
+            <button type="button" onClick={() => onRun(selected.id)} disabled={busy !== null || !prompt} className="focus-ring mt-4 inline-flex items-center gap-2 rounded-lg bg-guard-primary px-4 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:bg-slate-300">{busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} {prompt ? `Run with Prompt v${prompt.version_number}` : "Run this case"}</button>
           </div>
         )}
 
         {hasOutput ? (
           criteria.length ? (
-            <ReviewForm key={`${selected.id}-${review?.reviewed_at || "new"}`} workspaceSlug={workspaceSlug} projectId={projectId} testCase={selected} criteria={criteria} review={review} savedRatings={reviewRatings} onSaved={onSaved} onError={onError} />
+            <ReviewForm key={`${generatedOutput?.id}-${review?.reviewed_at || "new"}`} workspaceSlug={workspaceSlug} projectId={projectId} testCase={selected} generatedOutput={generatedOutput!} expectedPromptVersionId={selectedPromptVersionId} criteria={criteria} review={review} savedRatings={reviewRatings} onSaved={onSaved} onError={onError} />
           ) : (
             <div className="rounded-xl border border-dashed border-guard-primaryLine bg-guard-surfaceMuted p-7 text-center"><Info className="mx-auto h-6 w-6 text-guard-primary" /><h3 className="mt-3 font-semibold text-guard-ink">No evaluation criteria</h3><p className="mt-1 text-sm text-guard-muted">Add criteria before this output can be reviewed.</p><Link href={`/workspaces/${workspaceSlug}/projects/${projectId}/criteria`} className="focus-ring mt-4 inline-flex rounded-lg border border-guard-primaryLine bg-white px-4 py-2 text-sm font-semibold text-guard-primaryHover hover:bg-guard-primarySoft">Go to Evaluation Criteria</Link></div>
           )
@@ -792,7 +873,7 @@ function ReviewPanel({
   );
 }
 
-function ReviewForm({ workspaceSlug, projectId, testCase, criteria, review, savedRatings, onSaved, onError }: { workspaceSlug: string; projectId: string; testCase: TestCase; criteria: EvaluationCriterion[]; review?: HumanReview; savedRatings: HumanReviewRating[]; onSaved: () => void; onError: (message: string) => void }) {
+function ReviewForm({ workspaceSlug, projectId, testCase, generatedOutput, expectedPromptVersionId, criteria, review, savedRatings, onSaved, onError }: { workspaceSlug: string; projectId: string; testCase: TestCase; generatedOutput: GeneratedOutput; expectedPromptVersionId: string; criteria: EvaluationCriterion[]; review?: HumanReview; savedRatings: HumanReviewRating[]; onSaved: () => void; onError: (message: string) => void }) {
   const [pending, setPending] = useState(false);
   const [selectedRatings, setSelectedRatings] = useState<Record<string, RatingLabel>>(Object.fromEntries(savedRatings.map((rating) => [rating.criterion_id, rating.rating_label])));
   const complete = criteria.every((criterion) => selectedRatings[criterion.id]);
@@ -820,7 +901,7 @@ function ReviewForm({ workspaceSlug, projectId, testCase, criteria, review, save
 
   return (
     <form action={submit} className="space-y-5">
-      <input type="hidden" name="project_id" value={projectId} /><input type="hidden" name="workspace_slug" value={workspaceSlug} /><input type="hidden" name="test_case_id" value={testCase.id} />
+      <input type="hidden" name="project_id" value={projectId} /><input type="hidden" name="workspace_slug" value={workspaceSlug} /><input type="hidden" name="test_case_id" value={testCase.id} /><input type="hidden" name="generated_output_id" value={generatedOutput.id} /><input type="hidden" name="expected_prompt_version_id" value={expectedPromptVersionId} />
       <div className="grid gap-4 xl:grid-cols-2">
         {criteria.map((criterion) => (
           <fieldset key={criterion.id} className="min-w-0 rounded-xl border border-guard-line bg-white p-4 sm:p-5">

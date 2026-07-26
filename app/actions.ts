@@ -99,6 +99,43 @@ export async function createProject(formData: FormData) {
   redirect(projectPath(workspace.slug, project.id));
 }
 
+export async function updateProjectDetails(formData: FormData) {
+  const supabase = await createClient();
+  const { workspaceSlug, projectId } = workspaceProjectFields(formData);
+  const context = await requireWorkspaceProject(supabase, workspaceSlug, projectId);
+  const name = formString(formData, "name");
+  const productType = formString(formData, "product_type");
+  const goal = formString(formData, "goal");
+  const targetUser = formString(formData, "target_user");
+  const description = formString(formData, "description");
+
+  if (!name) throw new Error("Project name is required.");
+  if (name.length > 120) throw new Error("Project name must be 120 characters or fewer.");
+  if (productType.length > 120) throw new Error("AI product type must be 120 characters or fewer.");
+  if (goal.length > 250) throw new Error("Project goal must be 250 characters or fewer.");
+  if (targetUser.length > 250) throw new Error("Target user must be 250 characters or fewer.");
+  if (description.length > 1000) throw new Error("Description must be 1,000 characters or fewer.");
+
+  const { data: updated, error } = await supabase
+    .from("projects")
+    .update({
+      name,
+      product_type: productType,
+      goal,
+      target_user: targetUser,
+      description: description || null
+    })
+    .eq("id", projectId)
+    .eq("workspace_id", context.workspace.id)
+    .is("trashed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!updated) throw new Error("Project could not be updated.");
+
+  revalidateProjectActivityPaths(workspaceSlug, projectId);
+}
+
 export async function moveProjectToTrash(formData: FormData) {
   const supabase = await createClient();
   const { workspaceSlug, projectId } = workspaceProjectFields(formData);
@@ -169,22 +206,41 @@ export async function updatePromptVersion(formData: FormData) {
   if (!systemPrompt.trim()) throw new Error("System prompt is required.");
   const variableSchema = parseSerializedVariableSchema(formString(formData, "variable_schema"));
   assertPromptPlaceholdersConfigured(systemPrompt, variableSchema);
+  const modelUsed = validateModel(formString(formData, "model_used") || getProductModel());
 
   const { data: version, error: versionError } = await supabase
     .from("prompt_versions")
-    .select("id, is_active")
+    .select("id, is_active, version_number, system_prompt, model_used, variable_schema")
     .eq("id", id)
     .eq("project_id", projectId)
     .maybeSingle();
   if (versionError) throw versionError;
   if (!version) throw new Error("Prompt version does not belong to this project.");
 
+  const materialFieldsChanged =
+    version.system_prompt !== systemPrompt
+    || version.model_used !== modelUsed
+    || JSON.stringify(validateVariableSchema(version.variable_schema)) !== JSON.stringify(variableSchema);
+  if (materialFieldsChanged) {
+    const historyResults = await Promise.all([
+      supabase.from("generated_outputs").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
+      supabase.from("error_analysis_reports").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
+      supabase.from("prompt_proposal_drafts").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("source_prompt_version_id", id)
+    ]);
+    for (const result of historyResults) {
+      if (result.error) throw result.error;
+    }
+    if (historyResults.some((result) => (result.count ?? 0) > 0)) {
+      throw new Error(`Prompt v${version.version_number} has evaluation history and can no longer be edited. Duplicate it or create a new Prompt Version to preserve historical results.`);
+    }
+  }
+
   const { data, error } = await supabase
     .from("prompt_versions")
     .update({
       system_prompt: systemPrompt,
       notes: formString(formData, "notes") || null,
-      model_used: validateModel(formString(formData, "model_used") || getProductModel()),
+      model_used: modelUsed,
       variable_schema: variableSchema
     })
     .eq("id", id)
@@ -290,7 +346,8 @@ export async function deletePromptVersion(formData: FormData) {
     supabase.from("test_cases").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
     supabase.from("eval_runs").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
     supabase.from("generated_outputs").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
-    supabase.from("error_analysis_reports").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id)
+    supabase.from("error_analysis_reports").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
+    supabase.from("prompt_proposal_drafts").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("source_prompt_version_id", id)
   ]);
   for (const result of referenceResults) {
     if (result.error) throw result.error;
@@ -309,7 +366,7 @@ export async function deletePromptVersion(formData: FormData) {
     .maybeSingle();
   if (error) throw error;
   if (!deleted) throw new Error("Prompt version could not be deleted.");
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts");
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts", "/dataset", "/reports");
 }
 
 export async function activatePromptVersion(formData: FormData) {
@@ -341,7 +398,7 @@ export async function activatePromptVersion(formData: FormData) {
     .maybeSingle();
   if (projectError) throw projectError;
   if (!project) throw new Error("Active project variables could not be synchronized.");
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts");
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts", "/dataset", "/reports");
 }
 
 export async function saveCriterion(formData: FormData) {
@@ -378,7 +435,7 @@ export async function saveCriterion(formData: FormData) {
   }
   if (result.error) throw result.error;
   if (!result.data) throw new Error("Criterion does not belong to this project.");
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/criteria", "/dataset");
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/criteria", "/dataset", "/reports");
 }
 
 export async function saveSuggestedCriteria(
@@ -438,7 +495,7 @@ export async function saveSuggestedCriteria(
   const { error: insertError } = await supabase.from("evaluation_criteria").insert(rows);
   if (insertError) throw insertError;
 
-  revalidateProjectActivityPaths(validatedWorkspaceSlug, validatedProjectId, "/criteria", "/dataset");
+  revalidateProjectActivityPaths(validatedWorkspaceSlug, validatedProjectId, "/criteria", "/dataset", "/reports");
   return { insertedCount: rows.length, skippedNames };
 }
 
@@ -469,7 +526,7 @@ export async function reorderCriteria(workspaceSlug: string, projectId: string, 
     p_ordered_ids: validatedIds
   });
   if (error) throw new Error(`Criterion order could not be saved: ${error.message}`);
-  revalidateProjectActivityPaths(validatedWorkspaceSlug, validatedProjectId, "/criteria", "/dataset");
+  revalidateProjectActivityPaths(validatedWorkspaceSlug, validatedProjectId, "/criteria", "/dataset", "/reports");
 }
 
 export async function deleteCriterion(formData: FormData) {
@@ -480,7 +537,7 @@ export async function deleteCriterion(formData: FormData) {
   const { data, error } = await supabase.from("evaluation_criteria").delete().eq("id", id).eq("project_id", projectId).select("id").maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("Criterion does not belong to this project.");
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/criteria", "/dataset");
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/criteria", "/dataset", "/reports");
 }
 
 export async function saveTestCase(formData: FormData) {
@@ -500,26 +557,43 @@ export async function saveTestCase(formData: FormData) {
   if (!payload.user_input) throw new Error("Test case input is required.");
 
   const testCaseId = id ? assertUuid(id, "Test case ID") : null;
-  const result = testCaseId
-    ? await supabase
-        .from("test_cases")
-        .update({ ...payload, generated_ai_output: null, prompt_version_id: null, model_used: null, variable_usage: {} })
-        .eq("id", testCaseId)
-        .eq("project_id", projectId)
-        .select("id")
-        .maybeSingle()
-    : await supabase.from("test_cases").insert(payload).select("id").single();
-  if (result.error) throw result.error;
-  if (!result.data) throw new Error("Test case does not belong to this project.");
   if (testCaseId) {
-    const { error: reviewError } = await supabase
-      .from("human_reviews")
+    const { data: outputs, error: outputsError } = await supabase
+      .from("generated_outputs")
+      .select("prompt_version_id")
+      .eq("test_case_id", testCaseId)
+      .eq("project_id", projectId);
+    if (outputsError) throw outputsError;
+    const promptVersionIds = [...new Set((outputs || [])
+      .map((output) => output.prompt_version_id)
+      .filter((promptVersionId): promptVersionId is string => Boolean(promptVersionId)))];
+    if (promptVersionIds.length) {
+      const { error: staleError } = await supabase.rpc("mark_evaluation_artifacts_stale", {
+        p_project_id: projectId,
+        p_prompt_version_ids: promptVersionIds
+      });
+      if (staleError) throw staleError;
+    }
+    const { error: deleteOutputsError } = await supabase
+      .from("generated_outputs")
       .delete()
       .eq("test_case_id", testCaseId)
       .eq("project_id", projectId);
-    if (reviewError) throw reviewError;
+    if (deleteOutputsError) throw deleteOutputsError;
   }
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/dataset");
+
+  const result = testCaseId
+    ? await supabase
+      .from("test_cases")
+      .update({ ...payload, generated_ai_output: null, prompt_version_id: null, model_used: null, variable_usage: {} })
+      .eq("id", testCaseId)
+      .eq("project_id", projectId)
+      .select("id")
+      .maybeSingle()
+    : await supabase.from("test_cases").insert(payload).select("id").single();
+  if (result.error) throw result.error;
+  if (!result.data) throw new Error("Test case does not belong to this project.");
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/dataset", "/reports");
 }
 
 export async function saveGeneratedTestCases(workspaceSlug: string, projectId: string, promptVersionId: string, cases: PreparedGeneratedSuggestion[]) {
@@ -570,10 +644,26 @@ export async function deleteTestCase(formData: FormData) {
   const { workspaceSlug, projectId } = workspaceProjectFields(formData);
   await requireWorkspaceProject(supabase, workspaceSlug, projectId);
   const id = assertUuid(formString(formData, "id"), "Test case ID");
+  const { data: outputs, error: outputsError } = await supabase
+    .from("generated_outputs")
+    .select("prompt_version_id")
+    .eq("test_case_id", id)
+    .eq("project_id", projectId);
+  if (outputsError) throw outputsError;
+  const promptVersionIds = [...new Set((outputs || [])
+    .map((output) => output.prompt_version_id)
+    .filter((promptVersionId): promptVersionId is string => Boolean(promptVersionId)))];
+  if (promptVersionIds.length) {
+    const { error: staleError } = await supabase.rpc("mark_evaluation_artifacts_stale", {
+      p_project_id: projectId,
+      p_prompt_version_ids: promptVersionIds
+    });
+    if (staleError) throw staleError;
+  }
   const { data, error } = await supabase.from("test_cases").delete().eq("id", id).eq("project_id", projectId).select("id").maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("Test case does not belong to this project.");
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/dataset");
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/dataset", "/reports");
 }
 
 export async function deleteErrorAnalysisReport(formData: FormData) {
@@ -600,17 +690,42 @@ export async function saveHumanReview(formData: FormData) {
   const { workspaceSlug, projectId } = workspaceProjectFields(formData);
   await requireWorkspaceProject(supabase, workspaceSlug, projectId);
   const testCaseId = assertUuid(formString(formData, "test_case_id"), "Test case ID");
-  const { data: testCase, error: testCaseLookupError } = await supabase
-    .from("test_cases")
-    .select("id, generated_ai_output, status")
-    .eq("id", testCaseId)
-    .eq("project_id", projectId)
-    .maybeSingle();
+  const generatedOutputId = assertUuid(formString(formData, "generated_output_id"), "Generated output ID");
+  const expectedPromptVersionId = assertUuid(formString(formData, "expected_prompt_version_id"), "Expected Prompt Version ID");
+  const staleOutputMessage = "This output was rerun or replaced. Refresh the page and review the latest result.";
+
+  const [{ data: testCase, error: testCaseLookupError }, { data: generatedOutput, error: outputError }] = await Promise.all([
+    supabase
+      .from("test_cases")
+      .select("id, generated_ai_output, prompt_version_id, updated_at")
+      .eq("id", testCaseId)
+      .eq("project_id", projectId)
+      .maybeSingle(),
+    supabase
+      .from("generated_outputs")
+      .select("id, project_id, test_case_id, prompt_version_id, output_text")
+      .eq("id", generatedOutputId)
+      .maybeSingle()
+  ]);
   if (testCaseLookupError) throw testCaseLookupError;
+  if (outputError) throw outputError;
   if (!testCase) throw new Error("Test case does not belong to this project.");
-  if (!testCase.generated_ai_output || !["generated", "reviewed"].includes(testCase.status)) {
-    throw new Error("Run this test case before saving a review.");
+  if (
+    !generatedOutput
+    || generatedOutput.project_id !== projectId
+    || generatedOutput.test_case_id !== testCaseId
+    || generatedOutput.prompt_version_id !== expectedPromptVersionId
+  ) {
+    throw new Error(staleOutputMessage);
   }
+  const { data: currentOutput, error: currentOutputError } = await supabase
+    .from("generated_outputs")
+    .select("id")
+    .eq("test_case_id", testCaseId)
+    .eq("prompt_version_id", expectedPromptVersionId)
+    .maybeSingle();
+  if (currentOutputError) throw currentOutputError;
+  if (currentOutput?.id !== generatedOutputId) throw new Error(staleOutputMessage);
 
   const ratingEntries = Array.from(formData.entries()).filter(([key]) => key.startsWith("rating_"));
   const criterionIds = ratingEntries.map(([key]) => assertUuid(key.replace("rating_", ""), "Criterion ID"));
@@ -631,16 +746,20 @@ export async function saveHumanReview(formData: FormData) {
       {
         project_id: projectId,
         test_case_id: testCaseId,
+        generated_output_id: generatedOutputId,
         failure_category: null,
         severity: null,
         human_notes: formString(formData, "human_notes") || null,
         reviewed_at: new Date().toISOString()
       },
-      { onConflict: "test_case_id" }
+      { onConflict: "generated_output_id" }
     )
     .select("id")
     .single();
-  if (reviewError) throw reviewError;
+  if (reviewError) {
+    if (reviewError.code === "23503" || reviewError.code === "23514") throw new Error(staleOutputMessage);
+    throw reviewError;
+  }
 
   const { error: deleteError } = await supabase.from("human_review_ratings").delete().eq("review_id", review.id);
   if (deleteError) throw deleteError;
@@ -656,12 +775,33 @@ export async function saveHumanReview(formData: FormData) {
   });
   if (ratings.length) {
     const { error: ratingsError } = await supabase.from("human_review_ratings").insert(ratings);
-    if (ratingsError) throw ratingsError;
+    if (ratingsError) {
+      if (ratingsError.code === "23503") throw new Error(staleOutputMessage);
+      throw ratingsError;
+    }
   }
 
-  const { error: testCaseError } = await supabase.from("test_cases").update({ status: "reviewed" }).eq("id", testCaseId).eq("project_id", projectId);
-  if (testCaseError) throw testCaseError;
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/dataset");
+  const { error: staleError } = await supabase.rpc("mark_evaluation_artifacts_stale", {
+    p_project_id: projectId,
+    p_prompt_version_ids: [expectedPromptVersionId]
+  });
+  if (staleError) throw staleError;
+
+  // Keep the compatibility status aligned only when this is still the mirror result.
+  if (
+    testCase.prompt_version_id === expectedPromptVersionId
+    && testCase.generated_ai_output === generatedOutput.output_text
+  ) {
+    const { error: testCaseError } = await supabase
+      .from("test_cases")
+      .update({ status: "reviewed" })
+      .eq("id", testCaseId)
+      .eq("project_id", projectId)
+      .eq("prompt_version_id", expectedPromptVersionId)
+      .eq("updated_at", testCase.updated_at);
+    if (testCaseError) throw testCaseError;
+  }
+  revalidateProjectActivityPaths(workspaceSlug, projectId, "/dataset", "/reports");
 }
 
 export async function updatePromptProposalDraft(formData: FormData) {
@@ -674,12 +814,15 @@ export async function updatePromptProposalDraft(formData: FormData) {
 
   const { data: draft, error: draftError } = await supabase
     .from("prompt_proposal_drafts")
-    .select("id, source_prompt_version_id")
+    .select("id, source_prompt_version_id, is_stale")
     .eq("id", draftId)
     .eq("project_id", projectId)
     .maybeSingle();
   if (draftError) throw draftError;
   if (!draft) throw new Error("Prompt Proposal draft does not belong to this project.");
+  if (draft.is_stale) {
+    throw new Error("This Prompt Proposal is stale because evaluation evidence changed. Run Error Analysis and create a fresh proposal.");
+  }
 
   const { data: sourcePrompt, error: promptError } = await supabase
     .from("prompt_versions")
@@ -730,12 +873,15 @@ export async function savePromptProposalAsVersion(formData: FormData) {
 
   const { data: draft, error: draftError } = await supabase
     .from("prompt_proposal_drafts")
-    .select("id, source_prompt_version_id, proposal, current_proposed_prompt")
+    .select("id, source_prompt_version_id, proposal, current_proposed_prompt, is_stale")
     .eq("id", draftId)
     .eq("project_id", projectId)
     .maybeSingle();
   if (draftError) throw draftError;
   if (!draft) throw new Error("Prompt Proposal draft does not belong to this project.");
+  if (draft.is_stale) {
+    throw new Error("This Prompt Proposal is stale because evaluation evidence changed. Run Error Analysis and create a fresh proposal.");
+  }
 
   promptVNextSchema.parse(draft.proposal);
   const systemPrompt = String(draft.current_proposed_prompt || "");
