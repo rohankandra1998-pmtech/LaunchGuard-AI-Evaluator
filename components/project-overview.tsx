@@ -7,9 +7,9 @@ import {
   ChevronRight,
   CirclePlus,
   ClipboardCheck,
+  Code2,
   Database,
-  FilePlus2,
-  ListChecks,
+  GitBranch,
   Play,
   Sparkles,
   UsersRound
@@ -224,7 +224,7 @@ function ProjectOverviewMetrics({
     {
       detail: state.activePrompt ? `Active v${state.activePrompt.version_number}` : "No active prompt",
       href: projectPath(workspaceSlug, projectId, "/prompts"),
-      icon: ListChecks,
+      icon: GitBranch,
       label: "Prompt versions",
       value: promptCount
     },
@@ -330,7 +330,7 @@ function RecommendedNextStepCard({
         </SecondaryAction>
         <SecondaryAction
           href={projectPath(workspaceSlug, projectId, "/dataset?action=add-test-case")}
-          icon={FilePlus2}
+          icon={Code2}
         >
           Add test cases
         </SecondaryAction>
