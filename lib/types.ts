@@ -64,6 +64,23 @@ export type PromptVersion = {
   created_at: string;
 };
 
+export type PromptVersionHistorySummary = {
+  evaluationRunCount: number;
+  generatedOutputCount: number;
+  reviewedOutputCount: number;
+  ratingCount: number;
+  errorAnalysisReportCount: number;
+  promptProposalDraftCount: number;
+  affectedTestCaseCount: number;
+  derivedVersionCount: number;
+  hasHistory: boolean;
+};
+
+export type DeletePromptVersionState =
+  | { status: "idle" }
+  | { status: "success"; deletedVersionNumber: number }
+  | { status: "error"; message: string };
+
 export type SavedPromptVersion = {
   id: string;
   versionNumber: number;

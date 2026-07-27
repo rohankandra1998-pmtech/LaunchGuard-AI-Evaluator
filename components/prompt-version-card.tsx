@@ -16,7 +16,7 @@ import { DeletePromptVersionDialog } from "@/components/delete-prompt-version-di
 import { PromptPreviewDialog } from "@/components/prompt-preview-dialog";
 import { SubmitButton } from "@/components/submit-button";
 import { projectPath } from "@/lib/data";
-import type { PromptVariable } from "@/lib/types";
+import type { PromptVariable, PromptVersionHistorySummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type PromptVersionSummary = {
@@ -28,6 +28,7 @@ export type PromptVersionSummary = {
   is_active: boolean;
   variable_schema: PromptVariable[];
   created_at: string;
+  history: PromptVersionHistorySummary;
 };
 
 function formatTimestamp(timestamp: string) {
@@ -51,7 +52,8 @@ export function PromptVersionCard({
   workspaceSlug: string;
 }) {
   const variableCount = version.variable_schema.length;
-  const deleteExplanation = "Activate another prompt version before deleting this version.";
+  const deleteExplanation = "Activate another Prompt Version before deleting this version.";
+  const status = version.is_active ? "Active" : version.history.hasHistory ? "Evaluated" : "Draft";
 
   return (
     <article
@@ -88,10 +90,18 @@ export function PromptVersionCard({
                 "rounded-full border px-2.5 py-1 text-xs font-medium",
                 version.is_active
                   ? "border-green-200 bg-guard-greenSoft text-guard-green"
+                  : version.history.hasHistory
+                    ? "border-violet-200 bg-violet-50 text-violet-700"
                   : "border-guard-lineStrong bg-slate-100 text-slate-700"
               )}
+              title={version.history.hasHistory && !version.is_active
+                ? "Inactive prompt version with evaluation history."
+                : undefined}
             >
-              {version.is_active ? "Active" : "Draft"}
+              {status}
+              {version.history.hasHistory && !version.is_active ? (
+                <span className="sr-only">. Inactive prompt version with evaluation history.</span>
+              ) : null}
             </span>
             <span className="rounded-full border border-guard-primaryLine bg-guard-primarySoft px-2.5 py-1 text-xs font-medium text-guard-primaryHover">
               {version.model_used}
@@ -169,6 +179,7 @@ export function PromptVersionCard({
             projectId={projectId}
             versionId={version.id}
             versionNumber={version.version_number}
+            history={version.history}
             triggerClassName="!w-full !rounded-md !border !border-red-200 !bg-white !px-3 !py-2 !text-guard-red hover:!bg-guard-redSoft"
           />
         )}
