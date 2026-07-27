@@ -23,6 +23,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 
 const landingContainer =
   "mx-auto w-full max-w-[1240px] px-5 sm:px-7 min-[1450px]:max-w-[1450px]";
@@ -95,9 +96,7 @@ function Brand() {
       className="focus-ring inline-flex min-h-11 items-center gap-3 rounded-lg pr-2 text-lg font-semibold tracking-[-0.02em] text-guard-ink"
       aria-label="LaunchGuard home"
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-guard-primaryLine bg-white text-guard-primary shadow-sm">
-        <ShieldCheck aria-hidden="true" className="h-5 w-5" strokeWidth={2.2} />
-      </span>
+      <BrandLogo />
       <span>LaunchGuard</span>
     </Link>
   );
