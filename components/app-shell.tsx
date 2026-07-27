@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
@@ -7,7 +7,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="h-16 border-b border-guard-line bg-white px-4 lg:px-8">
         <div className="flex h-full items-stretch">
           <Link href="/" className="focus-ring my-auto flex items-center gap-2.5 rounded-lg pr-4 text-lg font-semibold tracking-tight text-guard-ink sm:pr-6">
-            <ShieldCheck aria-hidden="true" className="h-7 w-7 text-guard-primary" />
+            <BrandLogo />
             <span>LaunchGuard</span>
           </Link>
           <span aria-hidden="true" className="my-4 w-px bg-guard-line" />
