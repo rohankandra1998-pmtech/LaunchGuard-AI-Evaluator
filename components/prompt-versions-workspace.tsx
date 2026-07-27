@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { PromptVersionCard, type PromptVersionSummary } from "@/components/prompt-version-card";
 
-type StatusFilter = "all" | "active" | "draft";
+type StatusFilter = "all" | "active" | "draft" | "evaluated";
 type SortOption = "latest" | "oldest" | "version-desc" | "version-asc";
 
 export function PromptVersionsWorkspace({
@@ -26,7 +26,8 @@ export function PromptVersionsWorkspace({
       const matchesStatus =
         status === "all" ||
         (status === "active" && version.is_active) ||
-        (status === "draft" && !version.is_active);
+        (status === "draft" && !version.is_active && !version.history.hasHistory) ||
+        (status === "evaluated" && !version.is_active && version.history.hasHistory);
       if (!matchesStatus) return false;
       if (!normalizedQuery) return true;
 
@@ -38,7 +39,7 @@ export function PromptVersionsWorkspace({
       ].some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
     });
 
-    return filtered.sort((a, b) => {
+    return [...filtered].sort((a, b) => {
       if (sort === "latest") {
         if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
@@ -103,6 +104,7 @@ export function PromptVersionsWorkspace({
               <option value="all">Status: All</option>
               <option value="active">Status: Active</option>
               <option value="draft">Status: Draft</option>
+              <option value="evaluated">Status: Evaluated</option>
             </select>
           </div>
 

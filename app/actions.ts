@@ -11,6 +11,7 @@ import { assertPromptPlaceholdersConfigured, parseSerializedVariableSchema, vali
 import { normalizeCriterionName, parseCriterionInput, type SuggestedCriterionInput } from "@/lib/criteria";
 import { generatedTestCasesSchema, promptVNextSchema } from "@/lib/ai/schemas";
 import { fetchAllTestCaseInputs, normalizeTestCaseInput, prepareSuggestionVariableValues, type PreparedGeneratedSuggestion } from "@/lib/test-cases";
+import type { DeletePromptVersionState } from "@/lib/types";
 
 const caseTypes = new Set(["normal", "edge", "ambiguous", "missing_context", "adversarial", "tone_sensitive"]);
 
@@ -318,55 +319,57 @@ export async function duplicatePromptVersion(formData: FormData) {
   revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts");
 }
 
-export async function deletePromptVersion(formData: FormData) {
-  const supabase = await createClient();
-  const { workspaceSlug, projectId } = workspaceProjectFields(formData);
-  await requireWorkspaceProject(supabase, workspaceSlug, projectId);
-  const id = assertUuid(formString(formData, "id"), "Prompt version ID");
+export async function deletePromptVersion(
+  _previousState: DeletePromptVersionState,
+  formData: FormData
+): Promise<DeletePromptVersionState> {
+  try {
+    const supabase = await createClient();
+    const { workspaceSlug, projectId } = workspaceProjectFields(formData);
+    await requireWorkspaceProject(supabase, workspaceSlug, projectId);
+    const id = assertUuid(formString(formData, "id"), "Prompt version ID");
 
-  const { data: version, error: versionError } = await supabase
-    .from("prompt_versions")
-    .select("id, version_number, is_active")
-    .eq("id", id)
-    .eq("project_id", projectId)
-    .maybeSingle();
-  if (versionError) throw versionError;
-  if (!version) throw new Error("Prompt version does not belong to this project.");
-  if (version.is_active) throw new Error(`Activate another prompt version before deleting v${version.version_number}.`);
+    const { data, error } = await supabase.rpc("delete_prompt_version_with_history", {
+      p_project_id: projectId,
+      p_prompt_version_id: id
+    });
+    if (error) throw error;
 
-  const { count: versionCount, error: countError } = await supabase
-    .from("prompt_versions")
-    .select("id", { count: "exact", head: true })
-    .eq("project_id", projectId);
-  if (countError) throw countError;
-  if (versionCount === null) throw new Error("Could not count prompt versions.");
-  if (versionCount <= 1) throw new Error("A project must keep at least one prompt version.");
+    const result = Array.isArray(data) ? data[0] : data;
+    const deletedVersionNumber = Number(result?.deleted_version_number);
+    if (!Number.isInteger(deletedVersionNumber) || deletedVersionNumber <= 0) {
+      throw new Error("The deletion RPC returned an invalid result.");
+    }
 
-  const referenceResults = await Promise.all([
-    supabase.from("test_cases").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
-    supabase.from("eval_runs").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
-    supabase.from("generated_outputs").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
-    supabase.from("error_analysis_reports").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("prompt_version_id", id),
-    supabase.from("prompt_proposal_drafts").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("source_prompt_version_id", id)
-  ]);
-  for (const result of referenceResults) {
-    if (result.error) throw result.error;
-    if (result.count === null) throw new Error("Could not check prompt version evaluation history.");
+    revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts", "/dataset", "/reports");
+    return { status: "success", deletedVersionNumber };
+  } catch (error) {
+    const message = (
+      typeof error === "object"
+      && error !== null
+      && "message" in error
+      && typeof error.message === "string"
+    ) ? error.message : "";
+    if (message.includes("Activate another Prompt Version before deleting")) {
+      return { status: "error", message };
+    }
+    if (message.includes("A project must keep at least one Prompt Version")) {
+      return { status: "error", message: "A project must keep at least one Prompt Version." };
+    }
+    if (
+      message.includes("Prompt Version no longer exists")
+      || message.includes("Prompt Version does not belong")
+      || message.includes("Project no longer exists")
+    ) {
+      return { status: "error", message: "This Prompt Version no longer exists." };
+    }
+
+    console.error("Prompt Version deletion failed.", error);
+    return {
+      status: "error",
+      message: "The Prompt Version could not be deleted. Refresh and try again."
+    };
   }
-  if (referenceResults.some((result) => result.count! > 0)) {
-    throw new Error(`v${version.version_number} has evaluation history and cannot be deleted.`);
-  }
-
-  const { data: deleted, error } = await supabase
-    .from("prompt_versions")
-    .delete()
-    .eq("id", id)
-    .eq("project_id", projectId)
-    .select("id")
-    .maybeSingle();
-  if (error) throw error;
-  if (!deleted) throw new Error("Prompt version could not be deleted.");
-  revalidateProjectActivityPaths(workspaceSlug, projectId, "/prompts", "/dataset", "/reports");
 }
 
 export async function activatePromptVersion(formData: FormData) {

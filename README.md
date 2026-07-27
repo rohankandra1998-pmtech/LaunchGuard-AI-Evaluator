@@ -71,6 +71,7 @@ Back up the database before applying any production migration. Existing account-
 6. `supabase/migrations/20260724010000_track_runtime_variable_provenance.sql`
 7. `supabase/migrations/20260724051028_persist_error_analysis_prompt_provenance.sql`
 8. `supabase/migrations/20260726002138_prompt_version_evaluation_history.sql`
+9. `supabase/migrations/20260727073714_delete_prompt_version_with_history.sql`
 
 The migration:
 
@@ -99,6 +100,8 @@ The evaluation-history migration is data preserving but intentionally strict. It
 Human reviews belong to `generated_output_id`, so switching Prompt Versions restores that version's output, model, variable provenance, ratings, and notes. Prompt Versions with results under other versions show `Needs Run`, while a case with no result anywhere remains `Draft`. Project Overview, Error Analysis, Prompt Proposals, report workflow state, and CSV rows all use these canonical version-specific relationships rather than the compatibility mirrors on `test_cases`.
 
 Once a Prompt Version has generated outputs, Error Analysis reports, or a Prompt Proposal draft, its material behavior fields (`system_prompt`, `variable_schema`, and `model_used`) are immutable. Duplicate it or create a new Prompt Version to preserve the meaning of historical evidence; notes-only edits remain allowed.
+
+Prompt Version status distinguishes the active version, unused inactive `Draft` versions, and inactive `Evaluated` versions with version-specific history. An inactive evaluated version can be permanently deleted through a transactional database function. The operation removes only that version's runs, generated outputs, reviews, ratings, Error Analysis reports, and Prompt Proposal draft; it preserves Golden Dataset test cases, Evaluation Criteria, later derived versions, and every other Prompt Version's history. Compatibility mirrors on affected test cases are restored from the active version's remaining output when available, otherwise the newest remaining output, or reset to `Draft` when no output remains. Active versions and the final remaining version in a project cannot be deleted.
 
 ## Project Trash Lifecycle
 
