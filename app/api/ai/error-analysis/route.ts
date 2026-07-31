@@ -69,7 +69,12 @@ Failure patterns:
 Recommended prompt changes:
 - Reference at least one valid pattern_id, consolidate overlapping fixes, and sort by priority.
 - Provide a concrete, copy-ready exact_prompt_instruction rather than vague advice such as "be more accurate."
-- Preserve the product intent and all variable placeholders. Do not repeat the full failure description in the recommendation.
+- Inspect current_prompt.system_prompt before deciding how each recommendation should be integrated.
+- Use change_type "add" only when the required behavior is genuinely absent. If an existing instruction addresses the same behavioral area but is incomplete, ambiguous, overly broad, or ineffective, use "change" and recommend revised replacement wording instead of an overlapping addition.
+- Do not treat behavior as absent merely because the exact recommended wording is absent; first determine whether related existing guidance can be coherently strengthened.
+- When multiple existing instructions overlap, use "change" and recommend one consolidated, authoritative instruction. If existing wording directly caused or contributed to the failure, recommend changing it or use "remove" only when it is harmful, obsolete, contradictory, unsupported, or safely redundant after consolidation.
+- Do not recommend appending a semantically duplicate instruction. For additions and changes, exact_prompt_instruction is the desired integrated wording for the completed prompt, not automatically a standalone block to append at the end. For removals, use it to identify the smallest exact current-prompt wording to delete.
+- Preserve product intent, correct behavior, every configured placeholder, and unrelated successful instructions. Do not recommend broad rewrites unsupported by the reviewed failures, and do not repeat the full failure description in the recommendation.
 
 Evidence:
 - Include only representative supplied cases and a focused AI-output excerpt rather than an unnecessarily long response.

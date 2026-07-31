@@ -2,7 +2,19 @@
 
 import { forwardRef, useMemo, useRef, useState, useTransition, type UIEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Pencil, RotateCcw, Save, Trash2 } from "lucide-react";
+import {
+  Check,
+  FileText,
+  ListChecks,
+  Pencil,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Target,
+  Trash2,
+  Users,
+  X
+} from "lucide-react";
 import { discardPromptProposalDraft, savePromptProposalAsVersion, updatePromptProposalDraft } from "@/app/actions";
 import { Badge } from "@/components/ui";
 import { errorAnalysisSchema, type PromptVNextResponse } from "@/lib/ai/schemas";
@@ -181,34 +193,34 @@ export function PromptVNextDiffWorkspace({
   }
 
   return (
-    <section aria-labelledby="prompt-proposal-heading" className="space-y-4 pb-2">
-      <div className="rounded-xl border border-guard-line bg-white p-5 shadow-card">
-        <h2 id="prompt-proposal-heading" className="text-lg font-semibold text-guard-ink">Prompt Proposal</h2>
+    <section aria-labelledby="prompt-proposal-heading" className="space-y-3 pb-4">
+      <div className="rounded-xl border border-guard-line bg-white p-4 shadow-card sm:p-5">
+        <h2 id="prompt-proposal-heading" className="text-base font-semibold text-guard-ink">Prompt Proposal</h2>
         {data.is_stale ? (
           <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-guard-amberSoft p-3 text-sm leading-6 text-guard-amber">
             This proposal is stale because evaluation evidence changed. It remains available for reference, but it cannot be edited or saved. Run Error Analysis and create a fresh proposal.
           </p>
         ) : null}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[12rem_10rem_10rem_minmax(15rem,0.85fr)_minmax(20rem,1.15fr)]">
-          <div className="rounded-lg border border-guard-primaryLine bg-guard-primarySoft px-4 py-3">
+        <div className="mt-3 grid overflow-hidden rounded-lg border border-guard-line sm:grid-cols-2 xl:grid-cols-[0.72fr_0.72fr_0.82fr_1.1fr_2.1fr]">
+          <div className="relative border-b border-guard-line bg-white px-4 py-3 sm:border-r xl:border-b-0">
             <p className="text-xs font-medium text-guard-muted">Version proposal</p>
             <p className="mt-1 text-lg font-semibold text-guard-ink">
               v{data.source_prompt.version_number} <span aria-hidden="true" className="text-guard-muted">→</span>{" "}
               v{data.proposed_version_number}
             </p>
-            <p className="mt-0.5 text-xs font-medium text-guard-primary">Proposed</p>
+            <FileText aria-hidden="true" className="absolute bottom-3 right-3 h-5 w-5 text-guard-primary/80" />
           </div>
           <SummaryItem label="Meaningful changes" value={data.proposal.change_annotations.length} />
           <SummaryItem label="Failed cases considered" value={data.failed_test_case_count} />
           <SummaryItem label="Highest-priority pattern" value={highestPriorityPattern ?? "Not available"} compact />
-          <div className="rounded-lg border border-guard-line bg-white px-4 py-3 sm:col-span-2 lg:col-span-4 xl:col-span-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-guard-muted">Why these changes?</p>
-            <p className="mt-1 text-sm leading-6 text-guard-text">{data.proposal.change_summary || "No summary was provided."}</p>
+          <div className="border-t border-guard-line bg-white px-4 py-3 sm:col-span-2 xl:col-span-1 xl:border-l xl:border-t-0 xl:px-5">
+            <p className="text-xs font-semibold text-guard-ink">Why this proposal?</p>
+            <p className="mt-1 text-xs leading-5 text-guard-text sm:text-sm">{data.proposal.change_summary || "No summary was provided."}</p>
           </div>
         </div>
       </div>
 
-      <section ref={comparisonRef} aria-label="Prompt comparison" className="min-w-0 space-y-4">
+      <section ref={comparisonRef} aria-label="Prompt comparison" className="min-w-0 space-y-3">
         <div className="sm:hidden">
           <div className="grid grid-cols-2 rounded-lg border border-guard-lineStrong bg-white p-1" role="tablist" aria-label="Prompt comparison panels">
             {(["before", "after"] as const).map((pane) => (
@@ -230,7 +242,7 @@ export function PromptVNextDiffWorkspace({
           </div>
         </div>
 
-        <div className="grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="relative grid min-w-0 gap-2 md:grid-cols-2">
           <div className={cn("min-w-0", mobilePane !== "before" && "hidden sm:block")}>
             <DiffPane
               id="before-prompt-panel"
@@ -247,8 +259,12 @@ export function PromptVNextDiffWorkspace({
           </div>
           <div className={cn("min-w-0", mobilePane !== "after" && "hidden sm:block")}>
             {isEditing ? (
-              <div id="after-prompt-panel" className="overflow-hidden rounded-xl border border-guard-primaryLine bg-white shadow-card">
-                <EditorHeader title="After — Proposed System Prompt" badge={`v${data.proposed_version_number} editing`} />
+              <div id="after-prompt-panel" className="overflow-hidden rounded-lg border border-guard-primaryLine bg-white shadow-card">
+                <EditorHeader
+                  title="After — Proposed System Prompt"
+                  badge={`v${data.proposed_version_number} editing`}
+                  status={editingText !== proposedText ? "Unsaved changes" : undefined}
+                />
                 <label className="sr-only" htmlFor="proposed-prompt-editor">Edit proposed system prompt</label>
                 <textarea
                   id="proposed-prompt-editor"
@@ -256,7 +272,7 @@ export function PromptVNextDiffWorkspace({
                   onChange={(event) => setEditingText(event.target.value)}
                   disabled={editingPending}
                   spellCheck={false}
-                  className="focus-ring block h-[32rem] w-full resize-none overflow-auto border-0 bg-white p-4 font-mono text-xs leading-6 text-guard-ink disabled:cursor-wait disabled:bg-guard-surfaceMuted"
+                  className="focus-ring block h-[30rem] w-full resize-none overflow-auto border-0 bg-white p-4 font-mono text-[13px] leading-7 text-guard-ink disabled:cursor-wait disabled:bg-guard-surfaceMuted"
                 />
               </div>
             ) : (
@@ -274,16 +290,22 @@ export function PromptVNextDiffWorkspace({
               />
             )}
           </div>
+          <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[4.75rem] z-10 hidden h-7 w-7 -translate-x-1/2 items-center justify-center rounded-full bg-guard-primary text-xs font-semibold text-white shadow-md md:flex">↔</span>
         </div>
       </section>
 
-      <section aria-labelledby="proposed-changes-heading" className="w-full rounded-xl border border-guard-line bg-white p-5 shadow-card">
-        <h3 id="proposed-changes-heading" className="border-b border-guard-line pb-3 text-lg font-semibold text-guard-ink">Proposed changes</h3>
+      <section aria-labelledby="proposed-changes-heading" className="w-full rounded-xl border border-guard-line bg-white p-4 shadow-card sm:p-5">
+        <h3 id="proposed-changes-heading" className="text-base font-semibold text-guard-ink">Proposed changes</h3>
         {annotationsStale ? (
           <p className="mt-3 rounded-lg border border-amber-200 bg-guard-amberSoft p-3 text-xs leading-5 text-guard-amber">
             Change explanations were generated for the original proposal and may not exactly match your edits.
           </p>
         ) : null}
+        <ChangeOverview
+          annotations={data.proposal.change_annotations}
+          selectedChangeId={selectedChangeId}
+          onSelect={(changeId) => selectChange(changeId, true)}
+        />
         {selectedAnnotation ? (
           <SelectedChange
             annotation={selectedAnnotation}
@@ -291,25 +313,20 @@ export function PromptVNextDiffWorkspace({
             hasMatch={selectedHasMatch}
             onBack={() => setSelectedChangeId(null)}
           />
-        ) : (
-          <ChangeOverview
-            annotations={data.proposal.change_annotations}
-            onSelect={(changeId) => selectChange(changeId, true)}
-          />
-        )}
+        ) : null}
       </section>
 
-      <div className="sticky bottom-4 z-30 rounded-xl border border-guard-line bg-white/95 p-4 shadow-floating backdrop-blur-sm">
+      <div className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-4xl rounded-xl border border-guard-line bg-white/95 p-3 shadow-floating backdrop-blur-sm sm:px-4">
         {persistenceError ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-guard-redSoft p-3 text-sm text-guard-red">{persistenceError}</p> : null}
         {editingPending || discardPending || saving ? (
           <p aria-live="polite" className="mb-3 text-sm font-medium text-guard-muted">
-            {editingPending ? "Saving changesâ€¦" : discardPending ? "Discardingâ€¦" : "Saving prompt versionâ€¦"}
+            {editingPending ? "Saving changes…" : discardPending ? "Discarding…" : "Saving prompt version…"}
           </p>
         ) : null}
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end" role="group" aria-label="Prompt proposal actions">
+        <div className="grid gap-2 sm:flex sm:items-center sm:justify-center" role="group" aria-label="Prompt proposal actions">
           <button type="button" onClick={discard} disabled={saving || editingPending || discardPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg border border-guard-lineStrong bg-white px-4 py-2 text-sm font-semibold text-guard-red hover:bg-guard-redSoft disabled:opacity-50">
             <Trash2 aria-hidden="true" className="h-4 w-4" />
-            {discardPending ? "Discardingâ€¦" : "Discard proposal"}
+            {discardPending ? "Discarding…" : "Discard proposal"}
           </button>
           {isEditing ? (
             <>
@@ -319,7 +336,7 @@ export function PromptVNextDiffWorkspace({
               </button>
               <button type="button" onClick={finishEditing} disabled={editingPending || discardPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg border border-guard-primaryLine bg-guard-primarySoft px-4 py-2 text-sm font-semibold text-guard-primaryHover hover:bg-guard-surfaceStrong disabled:opacity-50">
                 <Check aria-hidden="true" className="h-4 w-4" />
-                {editingPending ? "Saving changesâ€¦" : "Done editing"}
+                {editingPending ? "Saving changes…" : "Done editing"}
               </button>
             </>
           ) : (
@@ -330,7 +347,7 @@ export function PromptVNextDiffWorkspace({
           )}
           <button type="button" onClick={save} disabled={data.is_stale || saving || isEditing || discardPending || editingPending} className="focus-ring inline-flex items-center justify-center gap-2 rounded-lg bg-guard-primary px-5 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:cursor-not-allowed disabled:bg-slate-300">
             <Save aria-hidden="true" className="h-4 w-4" />
-            {saving ? "Saving prompt versionâ€¦" : "Save as next prompt version"}
+            {saving ? "Saving prompt version…" : `Save as Prompt v${data.proposed_version_number}`}
           </button>
         </div>
       </div>
@@ -347,19 +364,27 @@ function proposalDraftFormData(draftId: string, workspaceSlug: string, projectId
 }
 
 function SummaryItem({ label, value, compact = false }: { label: string; value: string | number; compact?: boolean }) {
+  const Icon = label === "Meaningful changes" ? Pencil : label === "Failed cases considered" ? Users : Target;
   return (
-    <div className="rounded-lg border border-guard-line bg-guard-surfaceMuted px-3 py-2">
+    <div className={cn(
+      "relative min-h-[5rem] border-b border-guard-line bg-white px-4 py-3 sm:border-r xl:border-b-0",
+      compact && "bg-guard-primarySoft/70"
+    )}>
       <p className="text-xs font-medium text-guard-muted">{label}</p>
-      <p className={cn("mt-1 font-semibold text-guard-ink", compact ? "text-sm" : "text-lg")}>{value}</p>
+      <p className={cn("mt-1 pr-8 font-semibold text-guard-ink", compact ? "text-sm leading-5" : "text-lg")}>{value}</p>
+      <Icon aria-hidden="true" className="absolute bottom-3 right-3 h-5 w-5 text-guard-primary/80" />
     </div>
   );
 }
 
-function EditorHeader({ title, badge }: { title: string; badge: string }) {
+function EditorHeader({ title, badge, status }: { title: string; badge: string; status?: string }) {
   return (
-    <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-guard-line bg-guard-surfaceMuted px-4 py-3">
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-guard-line bg-guard-surfaceMuted px-4 py-2.5">
       <h3 className="text-sm font-semibold text-guard-ink">{title}</h3>
-      <Badge tone="primary">{badge}</Badge>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {status ? <span className="text-xs font-medium text-guard-amber">{status}</span> : null}
+        <Badge tone="primary">{badge}</Badge>
+      </div>
     </div>
   );
 }
@@ -388,10 +413,10 @@ function DiffPane({
   onSelectChange: (changeId: string) => void;
 }) {
   return (
-    <section id={id} aria-label={title} className="overflow-hidden rounded-xl border border-guard-line bg-white shadow-card">
+    <section id={id} aria-label={title} className="overflow-hidden rounded-lg border border-guard-line bg-white shadow-card">
       <EditorHeader title={title} badge={badge} />
-      <div ref={scrollRef} onScroll={onScroll} tabIndex={0} className="focus-ring h-[32rem] overflow-auto bg-white" aria-label={`${title} read-only prompt`}>
-        <div className="min-w-max py-2 font-mono text-xs leading-6">
+      <div ref={scrollRef} onScroll={onScroll} tabIndex={0} className="focus-ring h-[30rem] overflow-auto bg-white" aria-label={`${title} read-only prompt`}>
+        <div className="min-w-max py-2 font-mono text-[13px] leading-7">
           {rows.map((row, index) => (
             <DiffRow
               key={row.key}
@@ -421,7 +446,7 @@ const DiffRow = forwardRef<HTMLDivElement | HTMLButtonElement, {
   const lineNumber = side === "before" ? row.beforeLineNumber : row.afterLineNumber;
   const marker = kind === "removed" ? "−" : kind === "added" ? "+" : "";
   const className = cn(
-    "grid h-6 min-w-full grid-cols-[2rem_3rem_minmax(max-content,1fr)] text-left",
+    "grid h-7 min-w-full grid-cols-[2rem_3rem_minmax(max-content,1fr)] text-left",
     kind === "removed" && "bg-guard-redSoft text-red-900",
     kind === "added" && "bg-guard-greenSoft text-green-900",
     kind === "placeholder" && "bg-slate-50 text-slate-400",
@@ -444,9 +469,11 @@ const DiffRow = forwardRef<HTMLDivElement | HTMLButtonElement, {
 
 function ChangeOverview({
   annotations,
+  selectedChangeId,
   onSelect
 }: {
   annotations: PromptVNextResponse["change_annotations"];
+  selectedChangeId: string | null;
   onSelect: (changeId: string) => void;
 }) {
   return (
@@ -458,10 +485,36 @@ function ChangeOverview({
               key={annotation.change_id}
               type="button"
               onClick={() => onSelect(annotation.change_id)}
-              className="focus-ring flex h-full w-full items-start justify-between gap-3 rounded-lg border border-guard-line bg-guard-surfaceMuted p-4 text-left hover:border-guard-primaryLine hover:bg-guard-primarySoft"
+              aria-pressed={selectedChangeId === annotation.change_id}
+              className={cn(
+                "focus-ring group flex h-full min-h-32 w-full flex-col rounded-lg border border-l-2 bg-white p-4 text-left transition-colors",
+                annotation.change_type === "change" && "border-l-amber-300",
+                annotation.change_type === "add" && "border-l-green-300",
+                annotation.change_type === "remove" && "border-l-red-300",
+                selectedChangeId === annotation.change_id
+                  ? "border-guard-primaryLine ring-2 ring-guard-primary/20"
+                  : "border-y-guard-line border-r-guard-line hover:border-y-guard-primaryLine hover:border-r-guard-primaryLine"
+              )}
             >
-              <span className="text-sm font-medium leading-5 text-guard-ink">{annotation.title}</span>
-              <ChangeTypeBadge type={annotation.change_type} />
+              <span className="flex w-full items-start gap-3">
+                <span className={cn(
+                  "mt-0.5 rounded-lg p-2",
+                  annotation.change_type === "change" && "bg-guard-amberSoft text-guard-amber",
+                  annotation.change_type === "add" && "bg-guard-greenSoft text-guard-green",
+                  annotation.change_type === "remove" && "bg-guard-redSoft text-guard-red"
+                )}>
+                  {annotation.change_type === "add"
+                    ? <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                    : <ListChecks aria-hidden="true" className="h-4 w-4" />}
+                </span>
+                <span className="min-w-0 flex-1 text-sm font-semibold leading-5 text-guard-ink">{annotation.title}</span>
+                <ChangeTypeBadge type={annotation.change_type} />
+              </span>
+              <span className="mt-3 line-clamp-2 text-xs leading-5 text-guard-text">{annotation.rationale}</span>
+              <span className="mt-auto flex flex-wrap gap-2 pt-3">
+                <CountChip count={annotation.related_pattern_ids.length} singular="related pattern" plural="related patterns" />
+                <CountChip count={annotation.related_test_case_ids.length} singular="related case" plural="related cases" />
+              </span>
             </button>
           ))}
         </div>
@@ -484,35 +537,62 @@ function SelectedChange({
   onBack: () => void;
 }) {
   return (
-    <div className="mt-4">
-      <button type="button" onClick={onBack} className="focus-ring rounded-md text-sm font-semibold text-guard-primary hover:text-guard-primaryHover">← All changes</button>
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-2">
-        <h4 className="text-base font-semibold leading-6 text-guard-ink">{annotation.title}</h4>
-        <ChangeTypeBadge type={annotation.change_type} />
+    <div className="mt-4 rounded-lg border border-guard-primaryLine bg-guard-primarySoft/25 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-guard-primaryLine/70 pb-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="rounded-lg bg-white p-2 text-guard-primary shadow-sm">
+            <Target aria-hidden="true" className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-guard-primary">Selected change</p>
+            <h4 className="mt-1 text-base font-semibold leading-6 text-guard-ink">{annotation.title}</h4>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <ChangeTypeBadge type={annotation.change_type} />
+          <button type="button" onClick={onBack} className="focus-ring inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-semibold text-guard-primary hover:bg-white hover:text-guard-primaryHover">
+            <X aria-hidden="true" className="h-4 w-4" />
+            Close details
+          </button>
+        </div>
       </div>
       {!hasMatch ? (
         <p className="mt-3 rounded-lg border border-guard-line bg-guard-surfaceMuted p-3 text-xs leading-5 text-guard-muted">
           This explanation remains available, but its exact location is not highlighted in the current comparison.
         </p>
       ) : null}
-      <Detail label="Rationale">{annotation.rationale}</Detail>
-      <Detail label="Expected impact">{annotation.expected_impact}</Detail>
-      <ChipGroup label="Related failure patterns">
-        {annotation.related_pattern_ids.length
-          ? annotation.related_pattern_ids.map((id) => <Badge key={id} tone="average">{patternTitles.get(id) || formatIdentifier(id)}</Badge>)
-          : <span className="text-xs text-guard-muted">None linked</span>}
-      </ChipGroup>
-      <ChipGroup label="Related test cases">
-        {annotation.related_test_case_ids.length
-          ? annotation.related_test_case_ids.map((id) => <span key={id} className="inline-flex rounded-full border border-guard-primaryLine bg-guard-primarySoft px-2.5 py-1 text-xs font-medium text-guard-primaryHover">{compactId(id)}</span>)
-          : <span className="text-xs text-guard-muted">None linked</span>}
-      </ChipGroup>
-      <ChipGroup label="Affected evaluation criteria">
-        {annotation.affected_criteria.length
-          ? annotation.affected_criteria.map((criterion) => <Badge key={criterion} tone="primary">{criterion}</Badge>)
-          : <span className="text-xs text-guard-muted">None linked</span>}
-      </ChipGroup>
+      <div className="grid gap-x-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]">
+        <div>
+          <Detail label="Rationale">{annotation.rationale}</Detail>
+          <Detail label="Expected impact">{annotation.expected_impact}</Detail>
+        </div>
+        <div>
+          <ChipGroup label="Related failure patterns">
+            {annotation.related_pattern_ids.length
+              ? annotation.related_pattern_ids.map((id) => <Badge key={id} tone="average">{patternTitles.get(id) || formatIdentifier(id)}</Badge>)
+              : <span className="text-xs text-guard-muted">None linked</span>}
+          </ChipGroup>
+          <ChipGroup label="Related test cases">
+            {annotation.related_test_case_ids.length
+              ? annotation.related_test_case_ids.map((id) => <span key={id} className="inline-flex rounded-full border border-guard-primaryLine bg-guard-primarySoft px-2.5 py-1 text-xs font-medium text-guard-primaryHover">{compactId(id)}</span>)
+              : <span className="text-xs text-guard-muted">None linked</span>}
+          </ChipGroup>
+          <ChipGroup label="Affected evaluation criteria">
+            {annotation.affected_criteria.length
+              ? annotation.affected_criteria.map((criterion) => <Badge key={criterion} tone="primary">{criterion}</Badge>)
+              : <span className="text-xs text-guard-muted">None linked</span>}
+          </ChipGroup>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function CountChip({ count, singular, plural }: { count: number; singular: string; plural: string }) {
+  return (
+    <span className="inline-flex rounded-md border border-guard-line bg-guard-surfaceMuted px-2 py-1 text-[11px] font-medium text-guard-muted">
+      {count} {count === 1 ? singular : plural}
+    </span>
   );
 }
 

@@ -2,7 +2,21 @@
 
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CheckCircle2, ChevronDown, ChevronUp, EllipsisVertical, LoaderCircle, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  EllipsisVertical,
+  FileDown,
+  LayoutList,
+  LoaderCircle,
+  RefreshCw,
+  Sparkles,
+  Trash2
+} from "lucide-react";
 import { deleteErrorAnalysisReport, discardPromptProposalDraft } from "@/app/actions";
 import { PromptVNextDiffWorkspace } from "@/components/prompt-vnext-diff-workspace";
 import { Badge, ButtonLink, Card, EmptyState } from "@/components/ui";
@@ -25,6 +39,7 @@ type InitialDraftError = {
 export function ReportsWorkspace({
   workspaceSlug,
   projectId,
+  exportUrl,
   reports,
   activePrompt,
   promptVersions,
@@ -34,6 +49,7 @@ export function ReportsWorkspace({
 }: {
   workspaceSlug: string;
   projectId: string;
+  exportUrl: string;
   reports: ErrorAnalysisReport[];
   activePrompt: Pick<PromptVersion, "id" | "version_number" | "is_active"> | null;
   promptVersions: Array<Pick<PromptVersion, "id" | "version_number" | "is_active">>;
@@ -65,6 +81,7 @@ export function ReportsWorkspace({
   const deleteInFlightRef = useRef(false);
   const historyHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const completionHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
 
   useEffect(() => {
     setDraft(initialDraft);
@@ -216,6 +233,8 @@ export function ReportsWorkspace({
   const sourceReport = draft
     ? reports.find((report) => report.id === draft.source_report.id) ?? latest
     : latest;
+  const historyReports = latest ? reports.filter((report) => report.id !== latest.id) : reports;
+  const latestStructuredSummary = latest ? errorAnalysisSchema.safeParse(latest.summary) : null;
 
   function discardInvalidDraft() {
     if (!draftLoadError?.draftId || invalidDraftDiscardPending) return;
@@ -237,7 +256,34 @@ export function ReportsWorkspace({
 
   return (
     <>
-      <div className={`space-y-6 ${showPromptProposalAction ? "pb-48 sm:pb-32" : ""}`}>
+      <div className={`space-y-5 ${showPromptProposalAction ? "pb-48 sm:pb-32" : "pb-4"}`}>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-guard-primary">Evaluation workspace</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-guard-ink sm:text-3xl">Error Analysis</h1>
+            <p className="mt-2 text-sm leading-6 text-guard-muted">
+              Identify recurring failures, understand root causes, and strengthen the active prompt.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={(event) => {
+                if (latest) requestNewAnalysis(event.currentTarget);
+                else summarize();
+              }}
+              disabled={analysisPending || !activePrompt || proposalPending || savePending}
+              className="focus-ring inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-guard-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-guard-primaryHover disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              <RefreshCw aria-hidden="true" className={`h-4 w-4 ${analysisPending ? "animate-spin motion-reduce:animate-none" : ""}`} />
+              {analysisPending
+                ? latest ? "Running New Analysis…" : "Running Error Analysis…"
+                : latest ? "Run New Analysis" : "Run Error Analysis"}
+            </button>
+            <HeaderActionsMenu exportUrl={exportUrl} open={headerMenuOpen} onOpenChange={setHeaderMenuOpen} />
+          </div>
+        </div>
+
         <ErrorAnalysisProgress state={workflowState} />
 
         {!activePrompt ? (
@@ -256,42 +302,32 @@ export function ReportsWorkspace({
             onRunNewAnalysis={requestNewAnalysis}
           />
         ) : !proposalWorkspaceActive ? (
-          <Card>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-guard-ink">Error Analysis</h2>
-                <p className="mt-2 text-sm text-guard-muted">{activePrompt ? `GPT-5 summarizes reviewed failed or average results for Prompt v${activePrompt.version_number} only.` : "Activate a Prompt Version to begin analysis."}</p>
-              </div>
-              <button
-                type="button"
-                onClick={(event) => {
-                  if (latest) requestNewAnalysis(event.currentTarget);
-                  else summarize();
-                }}
-                disabled={analysisPending || !activePrompt}
-                className={latest
-                  ? "focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-guard-lineStrong bg-white px-4 py-2 text-sm font-semibold text-guard-primaryHover hover:bg-guard-primarySoft disabled:cursor-not-allowed disabled:opacity-50"
-                  : "focus-ring shrink-0 rounded-lg bg-guard-primary px-4 py-2 text-sm font-semibold text-white hover:bg-guard-primaryHover disabled:cursor-not-allowed disabled:bg-slate-300"}
-              >
-                {latest ? <RefreshCw aria-hidden="true" className={`h-4 w-4 ${analysisPending ? "animate-spin motion-reduce:animate-none" : ""}`} /> : null}
-                {analysisPending
-                  ? latest
-                    ? "Running New Analysis…"
-                    : "Running Error Analysis…"
-                  : latest
-                    ? "Run New Analysis"
-                    : "Run Error Analysis"}
-              </button>
-            </div>
-            {proposalError ? <p role="alert" className="mt-4 rounded-md border border-guard-red/30 bg-guard-red/10 p-3 text-sm text-guard-red">{proposalError}</p> : null}
-            <div className="mt-6">
+          <>
+            {proposalError ? <p role="alert" className="rounded-md border border-guard-red/30 bg-guard-red/10 p-3 text-sm text-guard-red">{proposalError}</p> : null}
+            <div>
               {analysisPending
-                ? <AnalysisGenerationState />
+                ? <Card><AnalysisGenerationState /></Card>
                 : latest
-                  ? <ReportBlock report={latest} />
-                  : <EmptyState title={activePrompt ? `No current report for Prompt v${activePrompt.version_number}` : "No active Prompt Version"}>{activePrompt ? "Run error analysis after completing human reviews for this Prompt Version." : "Activate a Prompt Version to begin."}</EmptyState>}
+                  ? (
+                    <div className="space-y-4">
+                      <ReportOverviewBand
+                        report={latest}
+                        promptVersion={activePrompt?.version_number}
+                        summary={latestStructuredSummary?.success ? latestStructuredSummary.data : null}
+                      />
+                      {latestStructuredSummary?.success ? <ReportSectionNav summary={latestStructuredSummary.data} /> : null}
+                      <ReportBlock report={latest} />
+                    </div>
+                  )
+                  : (
+                    <Card>
+                      <EmptyState title={activePrompt ? `No current report for Prompt v${activePrompt.version_number}` : "No active Prompt Version"}>
+                        {activePrompt ? "Run error analysis after completing human reviews for this Prompt Version." : "Activate a Prompt Version to begin."}
+                      </EmptyState>
+                    </Card>
+                  )}
             </div>
-          </Card>
+          </>
         ) : (
           <>
             <div ref={analysisSummaryRef}>
@@ -393,33 +429,30 @@ export function ReportsWorkspace({
       ) : null}
 
       <div>
-        <Card>
-          <h2 ref={historyHeadingRef} tabIndex={-1} className="text-lg font-semibold text-guard-ink">Previous reports</h2>
-          <div className="mt-4 space-y-4">
-            {reports.length ? reports.map((report) => {
+        <Card className="p-0">
+          <div className="border-b border-guard-line px-4 py-4 sm:px-5">
+            <h2 ref={historyHeadingRef} tabIndex={-1} className="text-base font-semibold text-guard-ink">Report History</h2>
+            <p className="mt-1 text-xs text-guard-muted">Older analyses for this workspace.</p>
+          </div>
+          <div className="divide-y divide-guard-line">
+            {historyReports.length ? historyReports.map((report) => {
               const sourcePrompt = report.prompt_version_id ? promptVersionById.get(report.prompt_version_id) : null;
               return (
-                <div key={report.id} className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-guard-muted">
-                    <Badge tone="primary">{sourcePrompt ? `Prompt v${sourcePrompt.version_number}` : report.prompt_version_id ? "Prompt unknown" : "Legacy report"}</Badge>
-                    <Badge tone={report.is_stale ? "average" : "good"}>{report.is_stale ? "Stale" : "Current"}</Badge>
-                    <span>{new Date(report.created_at).toLocaleString()}</span>
-                  </div>
-                  <ReportBlock
-                    report={report}
-                    compact
-                    actions={(
-                      <ReportActions
-                        open={openMenuReportId === report.id}
-                        onToggle={() => setOpenMenuReportId((current) => current === report.id ? null : report.id)}
-                        onClose={() => setOpenMenuReportId(null)}
-                        onDelete={(opener) => requestDelete(report, opener)}
-                      />
-                    )}
-                  />
-                </div>
+                <HistoryReportRow
+                  key={report.id}
+                  report={report}
+                  promptLabel={sourcePrompt ? `Prompt v${sourcePrompt.version_number}` : report.prompt_version_id ? "Prompt unknown" : "Legacy report"}
+                  actions={(
+                    <ReportActions
+                      open={openMenuReportId === report.id}
+                      onToggle={() => setOpenMenuReportId((current) => current === report.id ? null : report.id)}
+                      onClose={() => setOpenMenuReportId(null)}
+                      onDelete={(opener) => requestDelete(report, opener)}
+                    />
+                  )}
+                />
               );
-            }) : <EmptyState title="No report history">Reports will appear here after generation.</EmptyState>}
+            }) : <p className="px-5 py-5 text-sm text-guard-muted">No previous reports yet.</p>}
           </div>
         </Card>
       </div>
@@ -429,12 +462,17 @@ export function ReportsWorkspace({
         <div
           role="group"
           aria-label="Prompt proposal action"
-          className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-xl border border-guard-line bg-white/95 p-4 shadow-floating backdrop-blur-sm lg:inset-x-8"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 rounded-xl border border-guard-line bg-white/95 p-3 shadow-floating backdrop-blur-sm sm:p-4"
         >
-          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="font-semibold text-guard-ink">Ready to improve the prompt?</p>
-              <p className="mt-1 text-sm text-guard-muted">Turn these findings into a reviewable next-version proposal.</p>
+          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
+              <span aria-hidden="true" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-guard-primarySoft text-guard-primary sm:flex">
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-semibold text-guard-ink">Ready to create the next prompt?</p>
+                <p className="mt-0.5 hidden text-xs text-guard-muted sm:block">Turn these findings into a reviewable proposal.</p>
+              </div>
             </div>
             <button
               type="button"
@@ -475,6 +513,189 @@ const workflowStatusText: Record<WorkflowStepState, string> = {
   inProgress: "In progress",
   upcoming: "Upcoming"
 };
+
+function HeaderActionsMenu({
+  exportUrl,
+  open,
+  onOpenChange
+}: {
+  exportUrl: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const exportRef = useRef<HTMLAnchorElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+
+    function closeAndRestoreFocus() {
+      onOpenChange(false);
+      requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+
+    function onDocumentClick(event: MouseEvent) {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) closeAndRestoreFocus();
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      closeAndRestoreFocus();
+    }
+
+    document.addEventListener("click", onDocumentClick);
+    document.addEventListener("keydown", onKeyDown);
+    requestAnimationFrame(() => exportRef.current?.focus());
+    return () => {
+      document.removeEventListener("click", onDocumentClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onOpenChange]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenChange(!open);
+        }}
+        className="focus-ring inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-guard-lineStrong bg-white px-3.5 py-2 text-sm font-semibold text-guard-text transition hover:border-guard-primaryLine hover:bg-guard-primarySoft"
+      >
+        <EllipsisVertical aria-hidden="true" className="h-4 w-4" />
+        More
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+      {open ? (
+        <div id={menuId} role="menu" className="absolute right-0 top-full z-40 mt-2 w-44 rounded-lg border border-guard-line bg-white p-1.5 shadow-floating">
+          <a
+            ref={exportRef}
+            href={exportUrl}
+            role="menuitem"
+            onClick={() => onOpenChange(false)}
+            className="focus-ring flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-guard-text transition hover:bg-guard-primarySoft hover:text-guard-primaryHover"
+          >
+            <FileDown aria-hidden="true" className="h-4 w-4" />
+            Export CSV
+          </a>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ReportOverviewBand({
+  report,
+  promptVersion,
+  summary
+}: {
+  report: ErrorAnalysisReport;
+  promptVersion?: number;
+  summary: ErrorAnalysisResponse | null;
+}) {
+  return (
+    <section aria-label="Report overview" className="rounded-xl border border-guard-primaryLine/80 bg-white px-4 py-3 shadow-sm sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-guard-text">
+        <Badge tone="primary">{promptVersion ? `Prompt v${promptVersion}` : "Prompt unknown"}</Badge>
+        <Badge tone="good">Current</Badge>
+        <span className="hidden h-5 w-px bg-guard-line sm:block" aria-hidden="true" />
+        <span className="inline-flex items-center gap-2 text-guard-muted">
+          <CalendarDays aria-hidden="true" className="h-4 w-4" />
+          {formatReportDate(report.created_at)}
+        </span>
+        {summary ? (
+          <>
+            <span className="hidden h-5 w-px bg-guard-line sm:block" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2">
+              <LayoutList aria-hidden="true" className="h-4 w-4 text-guard-muted" />
+              {summary.executive_summary.analyzed_test_case_count} cases analyzed
+            </span>
+            <span className="hidden h-5 w-px bg-guard-line sm:block" aria-hidden="true" />
+            <span className={summary.executive_summary.high_severity_pattern_count ? "inline-flex items-center gap-2 font-medium text-guard-red" : "inline-flex items-center gap-2 text-guard-muted"}>
+              <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+              {summary.executive_summary.high_severity_pattern_count} high severity
+            </span>
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function ReportSectionNav({ summary }: { summary: ErrorAnalysisResponse }) {
+  const [activeSection, setActiveSection] = useState("report-summary");
+  const items = [
+    ["Summary", "report-summary", undefined],
+    ["Failure Patterns", "failure-patterns", summary.failure_patterns.length],
+    ["Prompt Changes", "prompt-changes", summary.recommended_prompt_changes.length],
+    ["Evidence", "evidence-examples", summary.evidence_examples.length]
+  ] as const;
+
+  return (
+    <nav aria-label="Report sections" className="-mx-1 overflow-x-auto border-b border-guard-line px-1">
+      <div className="flex min-w-max gap-1">
+        {items.map(([label, id, count]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            aria-current={activeSection === id ? "location" : undefined}
+            onClick={() => setActiveSection(id)}
+            className={`focus-ring inline-flex min-h-11 items-center gap-2 rounded-t-lg border-b-2 px-3 py-2 text-sm font-medium transition ${
+              activeSection === id
+                ? "border-guard-primary bg-guard-primarySoft/70 text-guard-primaryHover"
+                : "border-transparent text-guard-muted hover:border-guard-primaryLine hover:bg-white hover:text-guard-ink"
+            }`}
+          >
+            {label}
+            {count === undefined ? null : <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] text-guard-muted">{count}</span>}
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+function HistoryReportRow({
+  report,
+  promptLabel,
+  actions
+}: {
+  report: ErrorAnalysisReport;
+  promptLabel: string;
+  actions: ReactNode;
+}) {
+  const parsed = errorAnalysisSchema.safeParse(report.summary);
+  const highSeverity = parsed.success ? parsed.data.executive_summary.high_severity_pattern_count : null;
+  const analyzed = parsed.success ? parsed.data.executive_summary.analyzed_test_case_count : null;
+
+  return (
+    <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-4 py-1 sm:px-5">
+      <details className="group min-w-0">
+        <summary className="focus-ring flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-2 text-sm marker:hidden [&::-webkit-details-marker]:hidden">
+          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-guard-muted transition group-open:rotate-180 motion-reduce:transition-none" />
+          <span className="font-semibold text-guard-ink">{promptLabel}</span>
+          <Badge tone={report.is_stale ? "average" : "good"}>{report.is_stale ? "Stale" : "Current"}</Badge>
+          <span className="text-xs text-guard-muted">{formatReportDate(report.created_at)}</span>
+          {analyzed === null ? null : <span className="text-xs text-guard-muted">{analyzed} analyzed</span>}
+          {highSeverity === null ? null : (
+            <Badge tone={highSeverity ? "bad" : "neutral"}>{highSeverity} high severity</Badge>
+          )}
+        </summary>
+        <div className="pb-4 pl-7">
+          <ReportBlock report={report} compact />
+        </div>
+      </details>
+      <div className="pt-2">{actions}</div>
+    </div>
+  );
+}
 
 function ErrorAnalysisProgress({ state }: { state: ErrorAnalysisWorkflowState }) {
   const steps: Array<{ label: string; state: WorkflowStepState }> = [
@@ -912,6 +1133,7 @@ type Severity = ErrorAnalysisResponse["failure_patterns"][number]["severity"];
 type Priority = ErrorAnalysisResponse["recommended_prompt_changes"][number]["priority"];
 
 function StructuredReportBlock({ createdAt, summary, compact, actions }: { createdAt: string; summary: ErrorAnalysisResponse; compact: boolean; actions?: ReactNode }) {
+  const [showAllPatterns, setShowAllPatterns] = useState(false);
   const patterns = [...summary.failure_patterns].sort((left, right) =>
     severityRank[left.severity] - severityRank[right.severity]
     || right.affected_test_case_count - left.affected_test_case_count
@@ -920,17 +1142,17 @@ function StructuredReportBlock({ createdAt, summary, compact, actions }: { creat
 
   if (compact) {
     return (
-      <div className="rounded-lg border border-guard-line bg-guard-surfaceMuted p-4">
+      <div className="rounded-lg border border-guard-line bg-guard-surfaceMuted/60 p-4">
         <ReportHeader createdAt={createdAt} actions={actions} />
-        <p className="mt-3 text-sm leading-6 text-guard-text">{summary.executive_summary.overview}</p>
+        <p className="mt-3 line-clamp-3 text-sm leading-6 text-guard-text">{summary.executive_summary.overview}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge tone="primary">{summary.executive_summary.analyzed_test_case_count} analyzed</Badge>
           <Badge tone={summary.executive_summary.high_severity_pattern_count ? "bad" : "neutral"}>
             {summary.executive_summary.high_severity_pattern_count} high severity
           </Badge>
         </div>
-        <div className="mt-4 space-y-2">
-          {patterns.map((pattern, index) => (
+        <div className="mt-4 grid gap-2 md:grid-cols-2">
+          {patterns.slice(0, 4).map((pattern, index) => (
             <div key={`${pattern.pattern_id}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-guard-line bg-white px-3 py-2">
               <p className="text-sm font-medium text-guard-ink">{pattern.title}</p>
               <div className="flex items-center gap-2">
@@ -947,20 +1169,45 @@ function StructuredReportBlock({ createdAt, summary, compact, actions }: { creat
   const recommendations = [...summary.recommended_prompt_changes].sort((left, right) => priorityRank[left.priority] - priorityRank[right.priority]);
 
   return (
-    <div className="rounded-lg border border-guard-line bg-guard-surfaceMuted p-4">
-      <ReportHeader createdAt={createdAt} actions={actions} />
-      <div className="mt-4 space-y-7">
-        <ExecutiveSummarySection summary={summary.executive_summary} />
+    <div className="rounded-xl border border-guard-line bg-white p-4 shadow-card sm:p-5">
+      {actions ? <div className="mb-3 flex justify-end"><ReportHeader createdAt={createdAt} actions={actions} /></div> : null}
+      <div className="space-y-8">
+        <ExecutiveSummarySection summary={summary} />
 
-        <section>
-          <h3 className="text-base font-semibold text-guard-ink">Failure Patterns</h3>
-          <div className="mt-3 space-y-3">
-            {patterns.map((pattern, index) => <FailurePatternCard key={`${pattern.pattern_id}-${index}`} pattern={pattern} />)}
+        <section id="failure-patterns" className="scroll-mt-28 border-t border-guard-line pt-6">
+          <SectionHeading
+            title="Failure Patterns"
+            description="Recurring issues grouped by impact and frequency."
+            count={patterns.length}
+          />
+          <div className="mt-4 grid gap-3 xl:grid-cols-2">
+            {patterns.map((pattern, index) => (
+              <div key={`${pattern.pattern_id}-${index}`} hidden={!showAllPatterns && index >= 4}>
+                <FailurePatternCard pattern={pattern} />
+              </div>
+            ))}
           </div>
+          {patterns.length > 4 ? (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                aria-expanded={showAllPatterns}
+                onClick={() => setShowAllPatterns((current) => !current)}
+                className="focus-ring inline-flex items-center gap-2 rounded-lg border border-guard-primaryLine bg-white px-4 py-2 text-sm font-semibold text-guard-primaryHover hover:bg-guard-primarySoft"
+              >
+                {showAllPatterns ? "Show fewer patterns" : `View all ${patterns.length} patterns`}
+                <ChevronDown aria-hidden="true" className={`h-4 w-4 transition ${showAllPatterns ? "rotate-180" : ""} motion-reduce:transition-none`} />
+              </button>
+            </div>
+          ) : null}
         </section>
 
-        <section>
-          <h3 className="text-base font-semibold text-guard-ink">Recommended Prompt Changes</h3>
+        <section id="prompt-changes" className="scroll-mt-28 border-t border-guard-line pt-6">
+          <SectionHeading
+            title="Recommended Prompt Changes"
+            description="Targeted edits that address the highest-impact findings."
+            count={recommendations.length}
+          />
           <div className="mt-3 space-y-3">
             {recommendations.map((change, index) => (
               <RecommendedChangeCard key={`${change.change_id}-${index}`} change={change} patternTitles={patternTitles} />
@@ -968,8 +1215,12 @@ function StructuredReportBlock({ createdAt, summary, compact, actions }: { creat
           </div>
         </section>
 
-        <section>
-          <h3 className="text-base font-semibold text-guard-ink">Evidence Examples</h3>
+        <section id="evidence-examples" className="scroll-mt-28 border-t border-guard-line pt-6">
+          <SectionHeading
+            title="Evidence Examples"
+            description="Reviewed test cases that ground these findings."
+            count={summary.evidence_examples.length}
+          />
           <div className="mt-3 space-y-3">
             {summary.evidence_examples.map((example, index) => (
               <EvidenceExampleCard key={`${example.test_case_id}-${index}`} example={example} />
@@ -981,40 +1232,70 @@ function StructuredReportBlock({ createdAt, summary, compact, actions }: { creat
   );
 }
 
-function ExecutiveSummarySection({ summary }: { summary: ErrorAnalysisResponse["executive_summary"] }) {
+function ExecutiveSummarySection({ summary }: { summary: ErrorAnalysisResponse }) {
+  const executiveSummary = summary.executive_summary;
   return (
-    <section>
-      <h3 className="text-base font-semibold text-guard-ink">Executive Summary</h3>
-      <p className="mt-2 text-sm leading-6 text-guard-text">{summary.overview}</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <SummaryMetric label="Failure cases analyzed" value={String(summary.analyzed_test_case_count)} />
-        <SummaryMetric label="High-severity patterns" value={String(summary.high_severity_pattern_count)} tone={summary.high_severity_pattern_count ? "danger" : "neutral"} />
-        <SummaryMetric label="Highest-priority pattern" value={summary.highest_priority_pattern_id ? formatIdentifier(summary.highest_priority_pattern_id) : "None"} />
+    <section id="report-summary" className="scroll-mt-28 rounded-xl border border-guard-line bg-guard-surfaceMuted/45 p-4 sm:p-5">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(25rem,0.85fr)] lg:items-center">
+        <div className="max-w-3xl">
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-lg bg-guard-primarySoft text-guard-primary">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <h2 className="text-base font-semibold text-guard-ink sm:text-lg">Executive Summary</h2>
+          </div>
+          <p className="mt-3 text-sm leading-6 text-guard-text">{executiveSummary.overview}</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <SummaryMetric label="Failure cases" value={String(executiveSummary.analyzed_test_case_count)} />
+          <SummaryMetric label="High severity" value={String(executiveSummary.high_severity_pattern_count)} tone={executiveSummary.high_severity_pattern_count ? "danger" : "neutral"} />
+          <SummaryMetric label="Total patterns" value={String(summary.failure_patterns.length)} tone="warning" />
+        </div>
       </div>
     </section>
   );
 }
 
-function SummaryMetric({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "danger" }) {
+function SectionHeading({ title, description, count }: { title: string; description: string; count?: number }) {
   return (
-    <div className={tone === "danger" ? "rounded-lg border border-red-200 bg-guard-redSoft p-3" : "rounded-lg border border-guard-line bg-white p-3"}>
-      <p className={tone === "danger" ? "text-xs font-medium text-guard-red" : "text-xs font-medium text-guard-muted"}>{label}</p>
-      <p className="mt-1 break-words text-lg font-semibold text-guard-ink">{value}</p>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 className="text-base font-semibold text-guard-ink sm:text-lg">{title}</h2>
+        <p className="mt-1 text-xs leading-5 text-guard-muted sm:text-sm">{description}</p>
+      </div>
+      {count === undefined ? null : <Badge tone="primary">{count}</Badge>}
+    </div>
+  );
+}
+
+function SummaryMetric({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "danger" | "warning" }) {
+  const surface = tone === "danger"
+    ? "border-red-200 bg-guard-redSoft/55"
+    : tone === "warning"
+      ? "border-amber-200 bg-guard-amberSoft/55"
+      : "border-guard-primaryLine/60 bg-white";
+  const labelTone = tone === "danger" ? "text-guard-red" : tone === "warning" ? "text-guard-amber" : "text-guard-muted";
+  return (
+    <div className={`min-w-0 rounded-lg border p-3 ${surface}`}>
+      <p className={`text-xs font-medium ${labelTone}`}>{label}</p>
+      <p className="mt-1 break-words text-lg font-semibold leading-6 text-guard-ink">{value}</p>
     </div>
   );
 }
 
 function FailurePatternCard({ pattern }: { pattern: ErrorAnalysisResponse["failure_patterns"][number] }) {
   return (
-    <article className="rounded-lg border border-guard-line bg-white p-4">
+    <article className={`h-full rounded-lg border bg-white p-4 ${
+      pattern.severity === "high" ? "border-red-200" : pattern.severity === "medium" ? "border-amber-200" : "border-guard-line"
+    }`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h4 className="font-semibold text-guard-ink">{pattern.title}</h4>
+        <h3 className="min-w-0 flex-1 font-semibold leading-6 text-guard-ink">{pattern.title}</h3>
         <div className="flex flex-wrap items-center gap-2">
           <SeverityBadge severity={pattern.severity} />
           <Badge tone="neutral">{pattern.affected_test_case_count} affected case{pattern.affected_test_case_count === 1 ? "" : "s"}</Badge>
         </div>
       </div>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <LabeledText label="What happened">{pattern.what_happened}</LabeledText>
         <LabeledText label="Likely root cause">{pattern.likely_root_cause}</LabeledText>
       </div>
@@ -1033,36 +1314,64 @@ function RecommendedChangeCard({ change, patternTitles }: {
   patternTitles: Map<string, string>;
 }) {
   return (
-    <article className="rounded-lg border border-guard-line bg-white p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h4 className="font-semibold text-guard-ink">{change.recommendation}</h4>
-        <div className="flex gap-2">
-          <PriorityBadge priority={change.priority} />
-          <Badge tone="neutral">{capitalize(change.change_type)}</Badge>
+    <details className="group rounded-lg border border-guard-line bg-white">
+      <summary className="focus-ring grid cursor-pointer list-none gap-3 rounded-lg p-4 marker:hidden sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start [&::-webkit-details-marker]:hidden">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold leading-6 text-guard-ink">{change.recommendation}</h3>
+            <PriorityBadge priority={change.priority} />
+          </div>
+          <p className="mt-1 line-clamp-2 text-sm leading-5 text-guard-muted">{change.rationale}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Badge tone="neutral">{capitalize(change.change_type)}</Badge>
+            <span className="text-xs text-guard-muted">
+              {change.related_pattern_ids.length} related pattern{change.related_pattern_ids.length === 1 ? "" : "s"}
+            </span>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 justify-self-start text-sm font-semibold text-guard-primary sm:justify-self-end">
+          <span className="group-open:hidden">View details</span>
+          <span className="hidden group-open:inline">Hide details</span>
+          <ChevronDown aria-hidden="true" className="h-4 w-4 transition group-open:rotate-180 motion-reduce:transition-none" />
+        </span>
+      </summary>
+      <div className="border-t border-guard-line px-4 pb-4 pt-4">
+        <LabeledText label="Full rationale">{change.rationale}</LabeledText>
+        <div className="mt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-guard-muted">Related patterns</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {change.related_pattern_ids.map((patternId, index) => (
+              <Badge key={`${patternId}-${index}`} tone="primary">{patternTitles.get(patternId) || formatIdentifier(patternId)}</Badge>
+            ))}
+          </div>
+        </div>
+        <div className="mt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-guard-muted">Exact prompt instruction</p>
+          <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-guard-primaryLine bg-guard-primarySoft/45 p-4 font-mono text-xs leading-5 text-guard-ink [overflow-wrap:anywhere]">{change.exact_prompt_instruction}</pre>
         </div>
       </div>
-      <LabeledText className="mt-4" label="Rationale">{change.rationale}</LabeledText>
-      <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-guard-muted">Related patterns</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {change.related_pattern_ids.map((patternId, index) => (
-            <Badge key={`${patternId}-${index}`} tone="primary">{patternTitles.get(patternId) || formatIdentifier(patternId)}</Badge>
-          ))}
-        </div>
-      </div>
-      <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-guard-muted">Exact prompt instruction</p>
-        <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-guard-primaryLine bg-guard-primarySoft/50 p-4 font-mono text-xs leading-5 text-guard-ink [overflow-wrap:anywhere]">{change.exact_prompt_instruction}</pre>
-      </div>
-    </article>
+    </details>
   );
 }
 
 function EvidenceExampleCard({ example }: { example: ErrorAnalysisResponse["evidence_examples"][number] }) {
+  const worstRating = example.failed_criteria.some((criterion) => criterion.rating === "Bad") ? "Bad" : "Average";
   return (
-    <article className="rounded-lg border border-guard-line bg-white p-4">
-      <p className="text-xs font-medium text-guard-muted">Test case {compactId(example.test_case_id)}</p>
-      <div className="mt-3 grid gap-4 md:grid-cols-2">
+    <details className="group rounded-lg border border-guard-line bg-white">
+      <summary className="focus-ring flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-3 marker:hidden [&::-webkit-details-marker]:hidden">
+        <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-guard-muted transition group-open:rotate-180 motion-reduce:transition-none" />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-guard-ink">Test case {compactId(example.test_case_id)}</span>
+            <Badge tone={worstRating === "Bad" ? "bad" : "average"}>{worstRating}</Badge>
+            <span className="text-xs text-guard-muted">{example.failed_criteria.length} failed criteria</span>
+          </span>
+          <span className="mt-1 block truncate text-xs text-guard-muted">{example.user_input}</span>
+        </span>
+        <span className="hidden text-xs font-semibold text-guard-primary sm:block">View evidence</span>
+      </summary>
+      <div className="border-t border-guard-line p-4">
+      <div className="grid gap-4 md:grid-cols-2">
         <LabeledText label="User input">{example.user_input}</LabeledText>
         <LabeledText label="Relevant AI output">{example.ai_output_excerpt}</LabeledText>
       </div>
@@ -1078,7 +1387,8 @@ function EvidenceExampleCard({ example }: { example: ErrorAnalysisResponse["evid
       </div>
       {example.human_notes ? <LabeledText className="mt-4" label="Human notes">{example.human_notes}</LabeledText> : null}
       <LabeledText className="mt-4" label="Why it failed">{example.why_it_failed}</LabeledText>
-    </article>
+      </div>
+    </details>
   );
 }
 
@@ -1173,6 +1483,17 @@ const priorityRank: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 
 function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function formatReportDate(value: string) {
+  const date = new Date(value);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).format(date);
 }
 
 function formatIdentifier(value: string) {

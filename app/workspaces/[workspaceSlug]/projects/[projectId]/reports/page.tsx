@@ -1,5 +1,4 @@
 import { ReportsWorkspace } from "@/components/reports-workspace";
-import { ButtonLink, PageHeader } from "@/components/ui";
 import { getNextPromptVersionNumber } from "@/lib/data";
 import { toPromptProposalResponse } from "@/lib/prompt-proposal-drafts";
 import { createClient } from "@/lib/supabase/server";
@@ -92,5 +91,17 @@ export default async function ReportsPage({ params }: { params: Promise<{ worksp
     }
   }
   const exportUrl = `/api/export/project-csv?workspaceSlug=${encodeURIComponent(workspaceSlug)}&projectId=${encodeURIComponent(projectId)}`;
-  return <div><PageHeader eyebrow="Error analysis" title="Error Analysis" actions={<ButtonLink variant="secondary" href={exportUrl}>Export CSV</ButtonLink>}>Summarize reviewed failures, identify root causes, and draft a safer next prompt version.</PageHeader><ReportsWorkspace workspaceSlug={workspaceSlug} projectId={projectId} reports={reports || []} activePrompt={activePrompt} promptVersions={promptVersions} initialDraft={initialDraft} initialDraftError={initialDraftError} initialSavedVersion={initialSavedVersion} /></div>;
+  return (
+    <ReportsWorkspace
+      workspaceSlug={workspaceSlug}
+      projectId={projectId}
+      exportUrl={exportUrl}
+      reports={reports || []}
+      activePrompt={activePrompt}
+      promptVersions={promptVersions}
+      initialDraft={initialDraft}
+      initialDraftError={initialDraftError}
+      initialSavedVersion={initialSavedVersion}
+    />
+  );
 }
