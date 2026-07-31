@@ -436,6 +436,54 @@ final result: passed
 
 final result: blocked
 
+## Error Analysis Workspace UI Polish - July 30, 2026
+
+- Source visual truth:
+  - `C:\Users\Rohan\Downloads\ChatGPT Image Jul 30, 2026, 10_12_59 PM (1).png` (1448 x 1086 px).
+  - `C:\Users\Rohan\Downloads\ChatGPT Image Jul 30, 2026, 10_16_09 PM.png` (1448 x 1086 px).
+- Browser-rendered implementation: `C:\Users\Rohan\Documents\AI Projects\AI Eval\artifacts\error-analysis-desktop.png` (1425 x 970 captured pixels from a 1440 x 1000 CSS viewport at device scale factor 1; the in-app browser excluded its scrollbar/chrome).
+- Mobile implementation: `C:\Users\Rohan\Documents\AI Projects\AI Eval\artifacts\error-analysis-mobile.png` (375 x 812 captured pixels from a 390 x 844 CSS viewport at device scale factor 1).
+- Full-view comparison: `C:\Users\Rohan\Documents\AI Projects\AI Eval\artifacts\design-qa-comparison.png`. Both 1448 x 1086 sources and the 1425 x 970 implementation were proportionally normalized into equal 960 x 720 comparison panels.
+- State: current structured Prompt v2 report with six analyzed cases, four failure patterns, three prompt changes, six evidence examples, one high-severity pattern, no older report history, and the Create Prompt Proposal action available.
+
+### Findings
+
+- No actionable P0, P1, or P2 differences remain.
+- Fonts and typography: the implementation preserves LaunchGuard's existing family, weight, tracking, and hierarchy. The page title, workflow labels, metadata, section headings, card copy, badges, and disclosure labels remain readable without clipping at desktop and mobile widths.
+- Spacing and layout rhythm: the implementation combines the first source's full-width compact report flow with the second source's stronger summary and section hierarchy. The existing header, breadcrumbs, project navigation, and page-width structure are intentionally preserved. The implementation is taller than the raster references because the required full "What happened" and "Likely root cause" content remains visible in two-column cards instead of being truncated.
+- Colors and visual tokens: white primary surfaces, lavender selected states, purple actions, red high-severity treatment, amber medium-severity treatment, borders, radii, shadows, and focus rings use the existing `guard-*` design tokens.
+- Image quality and asset fidelity: the references contain product UI rather than photographic or illustrative raster assets. The implementation uses the repository's existing Lucide icon family; no placeholder, screenshot embedding, custom SVG, or generated decorative asset was introduced.
+- Copy and content: all displayed metrics, dates, pattern counts, recommendation counts, evidence counts, titles, explanations, and badges are derived from the existing structured report. No percentage, chart, invented metric, or transformed recommendation content was added.
+- Responsive behavior: at 390 x 844 CSS pixels the header actions wrap, the workflow becomes vertical, overview metadata stacks, horizontal navigation remains scrollable, report cards become one column, and the compact dock stacks. The measured document scroll width was 375 px against a 390 px browser viewport, so no page-level horizontal overflow was introduced.
+
+### Full-view and focused comparison evidence
+
+- The combined comparison confirms the compact top actions, three-step workflow, metadata band, horizontal section navigation, dominant summary surface, restrained semantic colors, two-column findings grid, and compact centered prompt-proposal dock.
+- A separate focused crop was unnecessary because the 1440 x 1000 implementation viewport captures the complete header, workflow, metadata, navigation, executive summary, dock, and the start of both pattern columns at legible scale.
+- Intentional deviations are the absence of both reference sidebars and the use of horizontal report navigation, as required by the task.
+
+### Interaction and accessibility evidence
+
+- The More menu opened in the production build, focused Export CSV, exposed the unchanged export endpoint, closed on Escape and outside click, and restored focus to More.
+- Run New Analysis opened the existing confirmation dialog; Cancel closed it and restored focus to the originating action. The destructive confirmation was not submitted against the connected data.
+- Evidence anchor navigation updated the URL to `#evidence-examples` and positioned the section 112 px below the viewport top, confirming the scroll margin.
+- A recommendation disclosure and two evidence disclosures were opened. Both evidence rows remained open simultaneously, confirming independent native disclosure behavior.
+- The current report did not contain historical rows, so the compact `No previous reports yet.` state was verified; history expansion and delete behavior remain backed by the unchanged existing report actions and dialog.
+- Create Prompt Proposal was visible and enabled under the existing show/hide condition. It was not submitted because generation would mutate the connected shared dataset; the handler and pending protections were not changed.
+- The production-rendered page reported no browser console warnings or errors.
+
+### Comparison history
+
+1. Pass 1 found two P2 verification issues: report dates followed the browser locale rather than the specified month-first format, and development-mode client chunks were stale after a production build, preventing reliable interaction testing.
+2. Date formatting was made explicitly `en-US`; the final production build was rebuilt and served independently.
+3. Post-fix comparison and production interaction checks confirmed the month-first date, hydrated controls, clean desktop/mobile captures, no horizontal overflow, and no remaining actionable P0/P1/P2 differences.
+
+### Follow-up polish
+
+- P3: the mobile app shell's existing horizontal project-navigation scrollbar remains visible. It predates this page redesign and is intentionally outside the requested Error Analysis content-area scope.
+
+final result: passed
+
 ## Prompt-Version Evaluation History - July 25, 2026
 
 ### Feature scope
