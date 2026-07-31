@@ -436,6 +436,60 @@ final result: passed
 
 final result: blocked
 
+## Prompt Proposal Workspace - July 31, 2026
+
+### Evidence
+
+- Source visual truth: `C:\Users\Rohan\Downloads\ChatGPT Image Jul 31, 2026, 12_02_57 AM.png`
+- Desktop default: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\desktop-default.png`
+- Desktop selected details: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\desktop-selected-change.png`
+- Desktop editing: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\desktop-editing.png`
+- Mobile review: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\mobile-proposal-review.png`
+- Full comparison: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\design-qa-comparison.png`
+- Focused summary comparison: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\design-qa-focused-summary.png`
+- Focused change-card comparison: `C:\Users\Rohan\.codex\visualizations\2026\07\31\019fb6fc-0696-7691-9064-77c392b01d19\prompt-proposal-ui\design-qa-focused-changes.png`
+
+### Capture Details
+
+- Source: 1672 x 941 pixels at 1x density.
+- Desktop viewport request: 1440 x 1000 CSS pixels; captured page area: 1425 x 970 pixels at 1x density.
+- Mobile viewport request: 390 x 844 CSS pixels; captured page area: 375 x 812 pixels at 1x density.
+- States: default proposal, selected-change details, editing with unsaved changes, and mobile proposal review.
+- Comparison images normalize source and implementation to equal 800-pixel columns.
+
+### Findings
+
+- No actionable P0, P1, or P2 visual differences remain.
+- Fonts and typography: existing LaunchGuard hierarchy and tokens match the target; diff text uses a readable 13px monospace treatment with 28px rows.
+- Spacing and layout: the unified summary, equal-width diff panes, three-column change cards, inline selected details, and compact dock match the reference direction. The existing Error Analysis title and workflow progress remain by explicit scope requirement.
+- Colors and tokens: purple selection, lavender emphasis, amber changed, green added, and red removed/destructive states use the existing semantic system. Labels and shapes supplement color.
+- Image and asset fidelity: the target is interface-only. Existing brand assets and the installed icon family are preserved; no placeholder or hand-drawn substitutes were added.
+- Copy and content: proposal data remains unchanged. The save label uses the actual proposed version, and only visible malformed ellipses were corrected.
+- Responsive behavior: no document-level horizontal overflow at 390, 768, 1024, or 1440 pixels. Mobile shows only the selected comparison pane and stacks the dock without clipping.
+- Accessibility: headings, tabs, `aria-selected`, `aria-controls`, `aria-pressed`, focus rings, alerts/live status, disabled states, and screen-reader diff labels remain present.
+
+### Interaction Verification
+
+- Change-card selection, diff-row linkage, expanded details, and Close details passed.
+- Editing, `v3 editing`, Unsaved changes, disabled primary save, and cancel restoration passed without persisting a write.
+- Vertical synchronization measured 220px / 220px; horizontal independence measured 240px / 0px.
+- Mobile Before/After switching and selected-pane visibility passed.
+- Report History remained visible below the dock.
+- Browser console was checked. A pre-existing locale-dependent hydration warning in the surrounding Error Analysis timestamp remains outside this proposal-only scope and does not alter the final visible proposal layout.
+
+### Comparison History
+
+1. Full-view comparison preserved the app shell, workflow, and analysis context. The additional existing Error Analysis header/progress is an intentional product constraint. No actionable P0/P1/P2 finding.
+2. Focused summary comparison passed for hierarchy, typography, borders, priority emphasis, and copy.
+3. Focused default change-card comparison passed for layout, semantic accents, rationale density, and count chips.
+4. Responsive and interaction checks found no clipping, page overflow, broken pane state, or dock obstruction.
+
+### Follow-up Polish
+
+- P3: The existing workflow progress places the proposal lower in the initial viewport than the generated mockup crop. It remains intentionally preserved.
+
+final result: passed
+
 ## Error Analysis Workspace UI Polish - July 30, 2026
 
 - Source visual truth:
